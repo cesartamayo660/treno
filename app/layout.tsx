@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { TrenoProvider } from "@/lib/store";
+import { CloudProvider } from "@/lib/cloud";
 import { TrainingProvider } from "@/lib/training";
 import { BadgesProvider } from "@/lib/badgesProvider";
 import { PwaRegister } from "@/components/PwaRegister";
@@ -56,12 +57,14 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
       </head>
       <body className="font-sans antialiased selection:bg-accent selection:text-canvas">
-        <TrenoProvider>
-          <TrainingProvider>
-            <BadgesProvider>{children}</BadgesProvider>
-          </TrainingProvider>
-          <PwaRegister />
-        </TrenoProvider>
+        <CloudProvider>
+          <TrenoProvider>
+            <TrainingProvider>
+              <BadgesProvider>{children}</BadgesProvider>
+            </TrainingProvider>
+            <PwaRegister />
+          </TrenoProvider>
+        </CloudProvider>
       </body>
     </html>
   );

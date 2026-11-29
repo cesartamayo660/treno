@@ -12,7 +12,7 @@ La app es una **versión final de usuario único**, sin zona de demostración. S
 - Flujo: `app/page.tsx` → splash → **Onboarding** (si no hay usuario) → app con 5 pestañas (Hoy · Entrenar · Cuerpo · Crew · Perfil).
 - **Todo se guarda en `localStorage`** (no hay backend aún). Claves: `treno:v2` (usuario, Crew, feed, tema), `treno:training:v1` (rutinas, historial, sesión activa), `treno:photos` (fotos de progreso), `treno:crews` (Crews creados), `treno:badges:v1` (fecha de cada insignia), `treno:creature:v1` (última etapa vista de la criatura), `treno:notif` (aviso del descanso). "Borrar mis datos" limpia todas y recarga la página.
 - El usuario arranca **desde cero** (sin historial inventado). El Crew trae amigos de ejemplo (Mateo, Valentina, Lucas, Camila, Sebastián) para que rankings y feed no estén vacíos; sus datos son semilla en `lib/demoData.ts`.
-- Supabase **no se usa todavía** (`lib/supabase.ts` y `supabase/migrations/001_initial_schema.sql` quedan para la fase backend). `.env.local` está en `.gitignore`.
+- **Cuenta obligatoria + respaldo en la nube (Supabase, proyecto `treno`, São Paulo)**: si Supabase está configurado, `page.tsx` muestra `AuthScreen` (Crear cuenta / Iniciar sesión con correo y contraseña ≥ 8; verificación y "¿Olvidaste tu contraseña?" con **código de 6 dígitos** que vence en 15 min, nunca enlaces) antes del onboarding; tras entrar, `CargandoCuenta` mientras se traen los datos. Correos en español enviados por SMTP de Gmail (cuenta de César, contraseña de aplicación); plantillas "Confirm sign up" y "Reset password" usan `{{ .Token }}`. Redirect URLs: treno-smoky.vercel.app y localhost 3000/3100/3300. Tabla `respaldo` (`supabase/migrations/002_respaldo_nube.sql`, RLS: cada usuario solo ve lo suyo). `lib/cloud.tsx` (`CloudProvider`, el más externo) sincroniza al entrar/abrir/volver tras 2 min y sube cambios cada 5 s; si la nube trae algo nuevo lo escribe en localStorage y recarga. Reglas en `lib/syncPlan.ts` (con tests): primera vez en un aparato manda la nube; luego gana quien cambió; si cambiaron los dos, gana el aparato. Cerrar sesión guarda, limpia el aparato y recarga. Meta local en `treno:sync:v1`; `treno:notif` no se sincroniza. La URL y la clave **publicable** van por defecto en `lib/supabase.ts` (son públicas por diseño; nunca poner ahí la secreta), `.env.local` puede sobrescribirlas. La 001 (tablas relacionales del Crew real) sigue sin usarse.
 
 ## Stack
 
@@ -46,7 +46,8 @@ components/
   ShareSheet.tsx      vista previa + compartir tarjeta (WhatsApp) · FeedActions.tsx reacciones y comentarios del Crew
   MuscleMap.tsx       silueta frente/espalda con el historial · GoalProjection.tsx "¿cuándo llegas a tu meta?"
   badges.tsx          insignias (tiles, detalle, aviso) · Creature.tsx criatura Treno (5 etapas SVG), tarjeta y aviso de evolución
-  PwaRegister.tsx     registra el service worker
+  PwaRegister.tsx     registra el service worker · CloudAccount.tsx fila de cuenta/respaldo en Perfil
+  AuthScreen.tsx      pantalla de acceso (crear, entrar, verificar y recuperar con código) · CargandoCuenta
   tabs/               HoyTab · EntrenarTab · CuerpoTab · CrewTab · PerfilTab
 lib/
   bodyMetrics.ts      motor científico (IMC, % grasa Marina EE.UU., FFMI, TMB/TDEE, DOTS, 1RM, meta)
@@ -60,12 +61,13 @@ lib/
   muscles.ts          estado muscular por recencia · projection.ts proyección de meta (recta de tendencia + rango)
   badges.ts           catálogo de 26 insignias y evaluación · badgesProvider.tsx persistencia y avisos
   creature.ts         XP de por vida y 5 etapas · shareCard.ts tarjeta 1080×1920 en <canvas> + Web Share
+  cloud.tsx           CloudProvider: sesión y respaldo en Supabase · syncPlan.ts decide subir/bajar por caja
   pwa.ts              service worker, instalación y notificaciones · wakeLock.ts pantalla encendida
 scripts/        publicar-index.mjs · servir.mjs · generar-iconos.mjs
 public/         manifest.json · sw.js (offline) · iconos PNG/SVG
 ```
 
-Providers en `layout.tsx`: `TrenoProvider` > `TrainingProvider` > `BadgesProvider` (el entrenamiento vive por encima de las pestañas para que la sesión y el descanso sigan mientras navegas). En `page.tsx` se montan, sobre cualquier pestaña, `PrCelebration`, `BadgeToast` y `EvolutionWatcher`. `Sheet` acepta `z` para abrirse encima del modo gimnasio (z-70).
+Providers en `layout.tsx`: `CloudProvider` > `TrenoProvider` > `TrainingProvider` > `BadgesProvider` (el entrenamiento vive por encima de las pestañas para que la sesión y el descanso sigan mientras navegas). En `page.tsx` se montan, sobre cualquier pestaña, `PrCelebration`, `BadgeToast` y `EvolutionWatcher`. `Sheet` acepta `z` para abrirse encima del modo gimnasio (z-70).
 
 ## Diseño (no romper)
 

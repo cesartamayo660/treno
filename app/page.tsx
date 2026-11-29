@@ -12,6 +12,8 @@ import { CuerpoTab } from "@/components/tabs/CuerpoTab";
 import { CrewTab } from "@/components/tabs/CrewTab";
 import { PerfilTab } from "@/components/tabs/PerfilTab";
 import { useTreno } from "@/lib/store";
+import { useCloud } from "@/lib/cloud";
+import { AuthScreen, CargandoCuenta } from "@/components/AuthScreen";
 import { FloatingTraining } from "@/components/FloatingTraining";
 import { PrCelebration } from "@/components/PrCelebration";
 import { BadgeToast } from "@/components/badges";
@@ -20,6 +22,7 @@ import { EvolutionWatcher } from "@/components/Creature";
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<MainTabId>("hoy");
   const { hydrated, onboarded, currentUser } = useTreno();
+  const nube = useCloud();
 
   const go = (tab: MainTabId) => {
     setActiveTab(tab);
@@ -63,10 +66,20 @@ export default function HomePage() {
 
   // La pantalla de inicio (Splash) ocupa siempre el mismo lugar del árbol: así su animación no
   // se reinicia cuando termina de leerse el almacenamiento local, y tapa lo que haya debajo.
+  // Con Supabase configurado la cuenta es obligatoria: primero acceso, luego (si hace falta) registro
+  const listo = hydrated && nube.sesionLista;
+  const pideCuenta = nube.configurado && (!nube.email || nube.enRecuperacion);
+  let contenido: React.ReactNode = null;
+  if (listo) {
+    if (pideCuenta) contenido = <AuthScreen />;
+    else if (nube.restaurando) contenido = <CargandoCuenta />;
+    else contenido = onboarded ? app : <Onboarding />;
+  }
+
   return (
     <>
-      <Splash listo={hydrated} />
-      {hydrated ? (onboarded ? app : <Onboarding />) : null}
+      <Splash listo={listo} />
+      {contenido}
     </>
   );
 }

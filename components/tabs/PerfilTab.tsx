@@ -15,6 +15,8 @@ import {
   Target,
 } from "lucide-react";
 import { useTreno } from "@/lib/store";
+import { useCloud } from "@/lib/cloud";
+import { CuentaFila } from "@/components/CloudAccount";
 import { BadgesSection } from "@/components/badges";
 import { CreatureCard } from "@/components/Creature";
 import {
@@ -36,6 +38,7 @@ export function PerfilTab() {
   const [notifs, setNotifs] = useState(false);
   const [notifMsg, setNotifMsg] = useState<string | null>(null);
   const [instalarOpen, setInstalarOpen] = useState(false);
+  const nube = useCloud();
   const inst = useInstalacion();
   useEffect(() => setNotifs(notificacionesActivas()), []);
 
@@ -148,6 +151,7 @@ export function PerfilTab() {
 
           {/* Ajustes */}
           <section className="glass-card divide-y divide-white/10 rounded-card px-5 sm:px-6">
+            <CuentaFila />
             <div className="flex items-center justify-between gap-4 py-4">
               <div className="flex min-w-0 items-center gap-3">
                 {u.comparteKilos ? (
@@ -264,7 +268,7 @@ export function PerfilTab() {
 
       <p className="flex items-center justify-center gap-1.5 pt-2 text-center text-xs text-white/30">
         <Award className="h-3.5 w-3.5" />
-        TRENO · tus datos se guardan solo en este dispositivo
+        {nube.email ? "TRENO · tus datos se guardan en este dispositivo y en tu cuenta" : "TRENO · tus datos se guardan solo en este dispositivo"}
       </p>
 
       <Sheet open={instalarOpen} onClose={() => setInstalarOpen(false)} label="Instalar TRENO">
@@ -303,7 +307,7 @@ export function PerfilTab() {
       <Sheet open={confirmReset} onClose={() => setConfirmReset(false)} label="Borrar datos">
         <SheetHeader title="¿Borrar todos tus datos?" onClose={() => setConfirmReset(false)} />
         <p className="mt-3 text-[15px] leading-relaxed text-white/60">
-          Se eliminarán tu perfil, tus medidas, tus entrenamientos y tu progreso. Esta acción no se puede deshacer.
+          Se eliminarán tu perfil, tus medidas, tus entrenamientos y tu progreso{nube.email ? ", también del respaldo en la nube" : ""}. Esta acción no se puede deshacer.
         </p>
         <div className="mt-6 grid grid-cols-2 gap-3">
           <button
@@ -315,8 +319,9 @@ export function PerfilTab() {
           </button>
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               setConfirmReset(false);
+              if (nube.email) await nube.borrarRespaldo();
               resetApp();
             }}
             className="rounded-full bg-danger py-3.5 text-sm font-semibold text-canvas transition hover:opacity-90"

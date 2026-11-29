@@ -309,7 +309,16 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
   const resetApp = () => {
     // Borra TODO lo que guarda la app (perfil, entrenamientos, fotos, Crews e insignias)
     try {
-      [STORAGE_KEY, "treno:training:v1", "treno:photos", "treno:crews", "treno:badges:v1", "treno:notif"].forEach((k) =>
+      [
+        STORAGE_KEY,
+        "treno:training:v1",
+        "treno:photos",
+        "treno:crews",
+        "treno:badges:v1",
+        "treno:creature:v1",
+        "treno:notif",
+        "treno:sync:v1",
+      ].forEach((k) =>
         window.localStorage.removeItem(k)
       );
     } catch {
