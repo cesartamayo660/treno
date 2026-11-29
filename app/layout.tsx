@@ -3,6 +3,7 @@ import { Inter, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { TrenoProvider } from "@/lib/store";
 import { CloudProvider } from "@/lib/cloud";
+import { CrewProvider } from "@/lib/crew";
 import { TrainingProvider } from "@/lib/training";
 import { BadgesProvider } from "@/lib/badgesProvider";
 import { PwaRegister } from "@/components/PwaRegister";
@@ -59,9 +60,11 @@ export default function RootLayout({
       <body className="font-sans antialiased selection:bg-accent selection:text-canvas">
         <CloudProvider>
           <TrenoProvider>
-            <TrainingProvider>
-              <BadgesProvider>{children}</BadgesProvider>
-            </TrainingProvider>
+            <CrewProvider>
+              <TrainingProvider>
+                <BadgesProvider>{children}</BadgesProvider>
+              </TrainingProvider>
+            </CrewProvider>
             <PwaRegister />
           </TrenoProvider>
         </CloudProvider>

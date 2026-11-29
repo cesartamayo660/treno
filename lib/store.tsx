@@ -13,7 +13,7 @@ import {
   calculateFullBodyReport,
   FullBodyReport,
 } from "./bodyMetrics";
-import { CREW_MEMBERS_SEED, CrewMemberRankingRow, DemoUser } from "./demoData";
+import { CrewMemberRankingRow, DemoUser } from "./demoData";
 import {
   buildFreshUser,
   DEFAULT_PROFILE,
@@ -54,21 +54,14 @@ export interface FeedItem {
   validoPorMi?: boolean;
   reacciones: { emoji: string; count: number; reactedByMe: boolean }[];
   comentarios?: ComentarioFeed[];
+  /** Evento propio pendiente de publicar en el Crew real. */
+  porPublicar?: boolean;
+  /** Fecha ISO de creación (para ordenar y decir "hace X"). */
+  creado?: string;
 }
 
 /** Reacciones disponibles en el selector del Crew. */
 export const EMOJIS_CREW = ["🔥", "💪", "👏", "🦍", "⚡", "👑"];
-
-const RESPUESTAS_AMIGOS: Record<"checkin" | "pr", string[]> = {
-  checkin: ["¡Esa es la actitud! 💪", "Gesto validado, a darle 🔥", "Presente como siempre 👏", "Así se hace, máquina"],
-  pr: ["¡BESTIAL! 🦍", "Eso es un PR de verdad 🏆", "Qué máquina 🔥", "¡A romperla! ⚡", "Se viene el club de los 100 👀"],
-};
-
-const hashTexto = (s: string) => {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-  return Math.abs(h);
-};
 
 interface TrenoContextValue {
   /** true cuando ya se leyó el almacenamiento local (evita parpadeos). */
@@ -86,7 +79,6 @@ interface TrenoContextValue {
   }) => void;
   resetApp: () => void;
   doCheckInToday: (foto: string, gesto: { id: string; nombre: string }) => void;
-  validateCheckIn: (eventId: string) => void;
   registerNewWeight: (pesoKg: number, cinturaCm?: number) => void;
   completeWorkoutSession: (params: {
     nombreRutina: string;
@@ -96,67 +88,15 @@ interface TrenoContextValue {
     ejercicioDestacado?: string;
     nuevo1RmKg?: number;
   }) => void;
-  crewMembers: CrewMemberRankingRow[];
+  /** Tu fila en el ranking del Crew (se publica para tus amigos). */
+  miFila: CrewMemberRankingRow;
+  /** Tu propia actividad (check-ins y récords), con lo pendiente de publicar. */
   feed: FeedItem[];
-  toggleReaction: (eventId: string, emoji: string) => void;
-  addComment: (eventId: string, texto: string) => void;
-  validateMatePr: (eventId: string) => void;
+  marcarPublicados: (ids: string[]) => void;
   themeMode: ThemeMode;
   setThemeMode: (m: ThemeMode) => void;
   toggleShareWeightPrivacy: () => void;
 }
-
-const INITIAL_FEED: FeedItem[] = [
-  {
-    id: "ev-1",
-    userId: "usr-mateo-b",
-    autor: "Mateo Vargas",
-    avatar:
-      "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=240&auto=format&fit=crop&q=80",
-    tipo: "pr",
-    titulo: "Nuevo PR en Peso Muerto Convencional",
-    subtitulo: "150 kg × 5 reps (1RM est. 170.0 kg · +12.5 DOTS en definición)",
-    haceTiempo: "Hace 28 min",
-    validadoPor: "Valentina Ríos",
-    reacciones: [
-      { emoji: "🔥", count: 5, reactedByMe: false },
-      { emoji: "🦍", count: 4, reactedByMe: false },
-      { emoji: "⚡", count: 3, reactedByMe: false },
-    ],
-  },
-  {
-    id: "ev-2",
-    userId: "usr-valentina",
-    autor: "Valentina Ríos",
-    avatar:
-      "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=240&auto=format&fit=crop&q=80",
-    tipo: "racha",
-    titulo: "5 semanas perfectas seguidas (Multiplicador ×1.2)",
-    subtitulo: "Cumplió 4/4 días pactados en Gold's Sede Miraflores",
-    haceTiempo: "Hace 2 h",
-    reacciones: [
-      { emoji: "🔥", count: 6, reactedByMe: false },
-      { emoji: "👑", count: 4, reactedByMe: false },
-    ],
-  },
-  {
-    id: "ev-4",
-    userId: "usr-lucas",
-    autor: "Lucas Salazar",
-    avatar:
-      "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=240&auto=format&fit=crop&q=80",
-    tipo: "pr",
-    titulo: "Récord en Sentadilla Trasera: 165 kg × 3 reps",
-    subtitulo:
-      "Salto de +19% respecto al mes anterior — Pendiente validación de compañero",
-    haceTiempo: "Ayer",
-    sospechaOutlier: true,
-    reacciones: [
-      { emoji: "👀", count: 3, reactedByMe: false },
-      { emoji: "🔥", count: 2, reactedByMe: false },
-    ],
-  },
-];
 
 const STORAGE_KEY = "treno:v2";
 
@@ -171,11 +111,11 @@ function placeholderUser(): DemoUser {
 }
 
 /** Fila del usuario dentro del ranking del Crew, a partir de su estado real. */
-function myRow(u: DemoUser, base: CrewMemberRankingRow): CrewMemberRankingRow {
+function myRow(u: DemoUser): CrewMemberRankingRow {
   const s = u.scoreSemanaActual;
   return {
-    ...base,
     userId: u.id,
+    codigoDemo: "usuario_a",
     nombre: u.nombre,
     handle: u.handle,
     avatar: "",
@@ -200,17 +140,10 @@ function myRow(u: DemoUser, base: CrewMemberRankingRow): CrewMemberRankingRow {
   };
 }
 
-function crewSeedFor(u: DemoUser): CrewMemberRankingRow[] {
-  return CREW_MEMBERS_SEED.map((m) =>
-    m.codigoDemo === "usuario_a" ? myRow(u, m) : m
-  );
-}
-
 interface Persisted {
   onboarded: boolean;
   user: DemoUser;
   customProfile: BodyProfileInput;
-  crewMembers: CrewMemberRankingRow[];
   feed: FeedItem[];
   themeMode: ThemeMode;
   fechaCheckIn?: string;
@@ -222,10 +155,7 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<DemoUser>(placeholderUser);
   const [customProfile, setCustomProfile] =
     useState<BodyProfileInput>(DEFAULT_PROFILE);
-  const [crewMembers, setCrewMembers] = useState<CrewMemberRankingRow[]>(() =>
-    crewSeedFor(placeholderUser())
-  );
-  const [feed, setFeed] = useState<FeedItem[]>(INITIAL_FEED);
+  const [feed, setFeed] = useState<FeedItem[]>([]);
   const [themeMode, setThemeModeState] = useState<ThemeMode>("dark");
 
   // Hidratación desde localStorage (una sola vez, en el cliente)
@@ -242,8 +172,13 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
           setUser(u);
           setOnboarded(!!p.onboarded);
           if (p.customProfile) setCustomProfile(p.customProfile);
-          if (p.crewMembers) setCrewMembers(p.crewMembers);
-          if (p.feed) setFeed(p.feed);
+          // Solo tu actividad: se descartan los eventos de los amigos de ejemplo de versiones anteriores
+          if (p.feed)
+            setFeed(
+              p.feed
+                .filter((ev) => ev.userId === p.user.id)
+                .map((ev) => ({ ...ev, comentarios: (ev.comentarios ?? []).filter((c) => !c.simulado) }))
+            );
           if (p.themeMode) setThemeModeState(p.themeMode);
         }
       } else if (window.matchMedia?.("(prefers-color-scheme: light)").matches) {
@@ -272,7 +207,6 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
         onboarded,
         user,
         customProfile,
-        crewMembers,
         feed,
         themeMode,
         fechaCheckIn: user.checkedInHoy ? todayIso() : undefined,
@@ -281,7 +215,7 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
     } catch {
       /* sin espacio o bloqueado */
     }
-  }, [hydrated, onboarded, user, customProfile, crewMembers, feed, themeMode]);
+  }, [hydrated, onboarded, user, customProfile, feed, themeMode]);
 
   const customReport = useMemo(
     () => calculateFullBodyReport(customProfile, todayIso()),
@@ -301,8 +235,7 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
   }) => {
     const fresh = buildFreshUser(customProfile, params);
     setUser(fresh);
-    setCrewMembers(crewSeedFor(fresh));
-    setFeed(INITIAL_FEED);
+    setFeed([]);
     setOnboarded(true);
   };
 
@@ -327,8 +260,7 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
     const p = placeholderUser();
     setUser(p);
     setCustomProfile(DEFAULT_PROFILE);
-    setCrewMembers(crewSeedFor(p));
-    setFeed(INITIAL_FEED);
+    setFeed([]);
     setOnboarded(false);
     // Recarga para que el entrenamiento y las insignias en memoria también arranquen de cero
     setTimeout(() => window.location.reload(), 50);
@@ -355,7 +287,6 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
 
     const dias = next.rachaDias === 1 ? "día" : "días";
     const eventId = `ev-checkin-${Date.now()}`;
-    simulateCrew(eventId, "checkin");
     setFeed((prev) => [
       {
         id: eventId,
@@ -369,7 +300,9 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
         foto,
         gesto: gesto.nombre,
         validaciones: 0,
-        reacciones: [{ emoji: "🔥", count: 1, reactedByMe: true }],
+        reacciones: [],
+        porPublicar: true,
+        creado: new Date().toISOString(),
       },
       // Para no llenar el almacenamiento, solo las 3 fotos más recientes se conservan
       ...prev.map((ev, i) => (ev.foto && i >= 2 ? { ...ev, foto: undefined } : ev)),
@@ -428,7 +361,6 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
 
     if (params.nuevosPrs > 0) {
       const eventId = `ev-pr-${Date.now()}`;
-      simulateCrew(eventId, "pr");
       setFeed((prev) => [
         {
           id: eventId,
@@ -439,145 +371,26 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
           titulo: `¡Nuevo PR en ${params.ejercicioDestacado || params.nombreRutina}!`,
           subtitulo: `${params.tonelajeKg.toLocaleString("es-PE")} kg de tonelaje en ${params.duracionMin} min`,
           haceTiempo: "Ahora mismo",
-          reacciones: [{ emoji: "🏆", count: 1, reactedByMe: true }],
+          reacciones: [],
+          porPublicar: true,
+          creado: new Date().toISOString(),
         },
         ...prev,
       ]);
     }
   };
 
-  const toggleReaction = (eventId: string, emoji: string) => {
-    setFeed((prev) =>
-      prev.map((ev) => {
-        if (ev.id !== eventId) return ev;
-        const exists = ev.reacciones.find((r) => r.emoji === emoji);
-        if (exists) {
-          return {
-            ...ev,
-            reacciones: ev.reacciones.map((r) =>
-              r.emoji === emoji
-                ? {
-                    ...r,
-                    count: r.reactedByMe ? Math.max(0, r.count - 1) : r.count + 1,
-                    reactedByMe: !r.reactedByMe,
-                  }
-                : r
-            ),
-          };
-        }
-        return {
-          ...ev,
-          reacciones: [...ev.reacciones, { emoji, count: 1, reactedByMe: true }],
-        };
-      })
-    );
-  };
+  const marcarPublicados = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    setFeed((prev) => prev.map((ev) => (ids.includes(ev.id) ? { ...ev, porPublicar: false } : ev)));
+  }, []);
 
-  const addComment = (eventId: string, texto: string) => {
-    const limpio = texto.trim().slice(0, 140);
-    if (!limpio) return;
-    setFeed((prev) =>
-      prev.map((ev) =>
-        ev.id === eventId
-          ? {
-              ...ev,
-              comentarios: [
-                ...(ev.comentarios ?? []),
-                { id: `c-${Date.now()}`, autor: user.nombre, avatar: user.avatar, texto: limpio, esMio: true },
-              ],
-            }
-          : ev
-      )
-    );
-  };
-
-  /**
-   * Prototipo: los amigos de ejemplo responden a tus check-ins y récords (reacción,
-   * validación del gesto y comentario) para que el feed se sienta vivo.
-   * Con el backend real esto lo hacen tus amigos de verdad.
-   */
-  const simulateCrew = (eventId: string, tipo: "checkin" | "pr") => {
-    const amigos = crewMembers.filter((m) => m.codigoDemo !== "usuario_a");
-    if (!amigos.length) return;
-    const h = hashTexto(eventId);
-    const cuantos = Math.min(amigos.length, 2 + (h % 2));
-    const elegidos = Array.from({ length: cuantos }, (_, i) => amigos[(h + i * 2) % amigos.length]).filter(
-      (m, i, arr) => arr.findIndex((x) => x.userId === m.userId) === i
-    );
-    const frases = RESPUESTAS_AMIGOS[tipo];
-    const emojis = tipo === "pr" ? ["🏆", "🦍", "🔥"] : ["🔥", "💪", "👏"];
-
-    elegidos.forEach((amigo, i) => {
-      setTimeout(() => {
-        setFeed((prev) =>
-          prev.map((ev) => {
-            if (ev.id !== eventId) return ev;
-            const emoji = emojis[(h + i) % emojis.length];
-            const existe = ev.reacciones.find((r) => r.emoji === emoji);
-            const reacciones = existe
-              ? ev.reacciones.map((r) => (r.emoji === emoji ? { ...r, count: r.count + 1 } : r))
-              : [...ev.reacciones, { emoji, count: 1, reactedByMe: false }];
-            const comentarios =
-              i === 0 || i === 1
-                ? [
-                    ...(ev.comentarios ?? []),
-                    {
-                      id: `c-${eventId}-${i}`,
-                      autor: amigo.nombre,
-                      avatar: amigo.avatar,
-                      texto: frases[(h + i) % frases.length],
-                      simulado: true,
-                    },
-                  ]
-                : ev.comentarios;
-            return {
-              ...ev,
-              reacciones,
-              comentarios,
-              validaciones: tipo === "checkin" ? (ev.validaciones ?? 0) + 1 : ev.validaciones,
-            };
-          })
-        );
-      }, 3500 + i * 3200);
-    });
-  };
-
-  const validateCheckIn = (eventId: string) => {
-    setFeed((prev) =>
-      prev.map((ev) =>
-        ev.id === eventId && !ev.validoPorMi
-          ? { ...ev, validoPorMi: true, validaciones: (ev.validaciones ?? 0) + 1 }
-          : ev
-      )
-    );
-  };
-
-  const validateMatePr = (eventId: string) => {
-    setFeed((prev) =>
-      prev.map((ev) =>
-        ev.id === eventId
-          ? {
-              ...ev,
-              sospechaOutlier: false,
-              validadoPor: user.nombre,
-              subtitulo: `${ev.subtitulo.split(" — ")[0]} · Validado por ${user.nombre}`,
-            }
-          : ev
-      )
-    );
-  };
+  const miFila = useMemo(() => myRow(user), [user]);
 
   const toggleShareWeightPrivacy = () => {
     const newVal = !user.comparteKilos;
     setUser((u) => ({ ...u, comparteKilos: newVal }));
   };
-
-  // Mantiene la fila del usuario en el ranking del Crew sincronizada con su estado real
-  useEffect(() => {
-    setCrewMembers((prev) =>
-      prev.map((m) => (m.codigoDemo === "usuario_a" ? myRow(user, m) : m))
-    );
-  }, [user]);
 
   return (
     <TrenoContext.Provider
@@ -591,14 +404,11 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
         completeOnboarding,
         resetApp,
         doCheckInToday,
-        validateCheckIn,
         registerNewWeight,
         completeWorkoutSession,
-        crewMembers,
+        miFila,
         feed,
-        toggleReaction,
-        addComment,
-        validateMatePr,
+        marcarPublicados,
         themeMode,
         setThemeMode,
         toggleShareWeightPrivacy,

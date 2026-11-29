@@ -1,59 +1,26 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  Check,
-  ChevronDown,
-  Copy,
-  Flame,
-  Hand,
-  Plus,
-  ShieldCheck,
-  Sparkles,
-  Swords,
-  UserPlus,
-} from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Check, Clock, Copy, Flame, Hand, RefreshCw, Share2, Sparkles, Swords, Trash2, UserPlus, Users, X } from "lucide-react";
 import { CrewMemberRankingRow } from "@/lib/demoData";
 import { useTreno } from "@/lib/store";
-import { motion } from "framer-motion";
+import { limpiarCodigo, useCrew } from "@/lib/crew";
 import { FeedActions } from "@/components/FeedActions";
 import { Avatar, Eyebrow, Sheet, SheetHeader } from "@/components/ui";
 
-type Ranking = "general" | "asistencia" | "fuerza" | "subida" | "meta" | "rachas";
+type Ranking = "general" | "asistencia" | "fuerza" | "rachas";
 
 const CHIPS: { id: Ranking; label: string }[] = [
   { id: "general", label: "General" },
   { id: "asistencia", label: "Asistencia" },
   { id: "fuerza", label: "Fuerza" },
-  { id: "subida", label: "Subida de carga" },
-  { id: "meta", label: "Meta" },
   { id: "rachas", label: "Rachas" },
 ];
 
-const DIAS = ["L", "M", "X", "J", "V", "S", "D"];
-
-interface CrewInfo {
-  id: string;
-  nombre: string;
-  temporada: string;
-  codigo: string;
-  /** El Crew de ejemplo trae amigos; los creados por el usuario empiezan solo con él. */
-  conAmigos: boolean;
-}
-
-const BASE_CREW: CrewInfo = {
-  id: "crew-base",
-  nombre: "Iron Pack Miraflores",
-  temporada: "Temporada de 8 semanas",
-  codigo: "TRENO-IRON8",
-  conAmigos: true,
-};
-
-const CREWS_KEY = "treno:crews";
-
-function randomCode() {
-  return "TRENO-" + Math.random().toString(36).slice(2, 6).toUpperCase();
-}
+const URL_APP = "https://trenitos.vercel.app";
+const esYo = (m: CrewMemberRankingRow) => m.codigoDemo === "usuario_a";
+const primerNombre = (n: string) => n.split(" ")[0];
 
 function metricOf(m: CrewMemberRankingRow, r: Ranking) {
   switch (r) {
@@ -61,14 +28,10 @@ function metricOf(m: CrewMemberRankingRow, r: Ranking) {
       return { v: m.asistenciaPct, label: `${m.asistenciaPct}%`, sub: `${m.asistenciaPts} pts de asistencia` };
     case "fuerza":
       return {
-        v: m.dotsTotalTresBasicos,
-        label: `${m.dotsTotalTresBasicos} DOTS`,
-        sub: m.comparteKilos ? `${m.pesoKg} kg` : "Fuerza relativa · peso privado",
+        v: m.fuerzaPts,
+        label: `${m.fuerzaPts} pts`,
+        sub: m.comparteKilos && m.pesoKg ? `Fuerza relativa · ${m.pesoKg} kg` : "Fuerza relativa a su peso",
       };
-    case "subida":
-      return { v: m.subidaCargaSemanalPct, label: `+${m.subidaCargaSemanalPct}%`, sub: `${m.fuerzaPts} pts de fuerza` };
-    case "meta":
-      return { v: m.progresoMetaTemporadaPct, label: `${m.progresoMetaTemporadaPct}%`, sub: `${m.etiquetaObjetivo}` };
     case "rachas":
       return {
         v: m.rachaDias,
@@ -79,96 +42,368 @@ function metricOf(m: CrewMemberRankingRow, r: Ranking) {
       return {
         v: m.trenoScore,
         label: `${m.trenoScore}`,
-        sub: `${m.etiquetaObjetivo}${m.comparteKilos ? ` · ${m.pesoKg} kg` : ""}`,
+        sub: `${m.etiquetaObjetivo || "Su propio objetivo"}${m.comparteKilos && m.pesoKg ? ` · ${m.pesoKg} kg` : ""}`,
       };
   }
 }
 
-export function CrewTab() {
-  const { currentUser: u, crewMembers, feed, validateMatePr, validateCheckIn } = useTreno();
+// ---------- Código: mostrar, copiar y compartir ----------
 
-  const [crews, setCrews] = useState<CrewInfo[]>([BASE_CREW]);
-  const [crewId, setCrewId] = useState(BASE_CREW.id);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [ranking, setRanking] = useState<Ranking>("general");
-
-  const [createOpen, setCreateOpen] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newDays, setNewDays] = useState<number[]>([1, 3, 5]);
-  const [copied, setCopied] = useState(false);
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [recapOpen, setRecapOpen] = useState(false);
-  const [slide, setSlide] = useState(0);
-
-  useEffect(() => {
+function useCopiar() {
+  const [copiado, setCopiado] = useState(false);
+  const copiar = async (texto: string) => {
     try {
-      const raw = localStorage.getItem(CREWS_KEY);
-      if (raw) setCrews([BASE_CREW, ...(JSON.parse(raw) as CrewInfo[])]);
-    } catch {
-      /* sin almacenamiento */
-    }
-  }, []);
-
-  const crew = crews.find((c) => c.id === crewId) ?? BASE_CREW;
-
-  const members = useMemo(
-    () => (crew.conAmigos ? crewMembers : crewMembers.filter((m) => m.codigoDemo === "usuario_a")),
-    [crew.conAmigos, crewMembers]
-  );
-
-  const sorted = useMemo(
-    () =>
-      members
-        .map((m) => ({ ...m, ...metricOf(m, ranking) }))
-        .sort((a, b) => b.v - a.v),
-    [members, ranking]
-  );
-
-  const solo = sorted.length <= 1;
-  const top3 = sorted.slice(0, 3);
-  const miPos = sorted.findIndex((m) => m.codigoDemo === "usuario_a") + 1;
-
-  // Reto: tú contra el rival más cercano en puntos
-  const porScore = useMemo(() => [...members].sort((a, b) => b.trenoScore - a.trenoScore), [members]);
-  const yo = porScore.find((m) => m.codigoDemo === "usuario_a");
-  const rival = porScore.find((m) => m.codigoDemo !== "usuario_a" && (porScore.indexOf(m) === (porScore.indexOf(yo!) === 0 ? 1 : porScore.indexOf(yo!) - 1)));
-
-  const copy = async (code: string) => {
-    try {
-      await navigator.clipboard.writeText(code);
+      await navigator.clipboard.writeText(texto);
     } catch {
       /* portapapeles no disponible */
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    setCopiado(true);
+    setTimeout(() => setCopiado(false), 1800);
+  };
+  return { copiado, copiar };
+}
+
+async function compartirCodigo(codigo: string) {
+  const texto = `¡Entrena conmigo en TRENO! 💪 Agrégame con mi código ${codigo} en ${URL_APP}`;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: "TRENO", text: texto });
+      return;
+    }
+  } catch {
+    return; // canceló el menú de compartir
+  }
+  window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, "_blank", "noopener");
+}
+
+function MiCodigo({ codigo, compacto = false }: { codigo: string | null; compacto?: boolean }) {
+  const { copiado, copiar } = useCopiar();
+  return (
+    <div className={compacto ? "" : "rounded-2xl border border-white/10 bg-white/[0.04] p-4"}>
+      {!compacto && <p className="text-xs font-medium text-white/50">Tu código de amigo</p>}
+      <div className="mt-1 flex items-center justify-between gap-3">
+        <span className="num text-[2rem] font-semibold tracking-[0.22em] text-accent">
+          {codigo ?? <span className="inline-block h-8 w-36 animate-pulse rounded-lg bg-white/10 align-middle" />}
+        </span>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          disabled={!codigo}
+          onClick={() => codigo && void copiar(codigo)}
+          className="flex items-center justify-center gap-2 rounded-full bg-white/10 py-3 text-sm font-semibold transition hover:bg-white/15 disabled:opacity-40"
+        >
+          {copiado ? <Check className="h-4 w-4 text-accent" /> : <Copy className="h-4 w-4" />}
+          {copiado ? "Copiado" : "Copiar"}
+        </button>
+        <button
+          type="button"
+          disabled={!codigo}
+          onClick={() => codigo && void compartirCodigo(codigo)}
+          className="flex items-center justify-center gap-2 rounded-full bg-accent py-3 text-sm font-semibold text-canvas transition active:scale-[0.98] disabled:opacity-40"
+        >
+          <Share2 className="h-4 w-4" />
+          Compartir
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Agregar con código ----------
+
+const MENSAJES: Record<string, (n?: string) => { texto: string; ok: boolean }> = {
+  enviada: (n) => ({ texto: `Solicitud enviada a ${n}. Cuando la acepte, aparecerá en tu Crew.`, ok: true }),
+  aceptada: (n) => ({ texto: `¡Listo! ${n} ya te había invitado: ahora son amigos.`, ok: true }),
+  ya_amigos: (n) => ({ texto: `${n} ya está en tu Crew.`, ok: true }),
+  ya_enviada: (n) => ({ texto: `Ya le enviaste una solicitud a ${n}. Falta que la acepte.`, ok: true }),
+  no_existe: () => ({ texto: "No encontramos ese código. Revísalo con tu amigo.", ok: false }),
+  eres_tu: () => ({ texto: "Ese es tu propio código 😄", ok: false }),
+  limite: () => ({ texto: "Tienes demasiadas solicitudes pendientes. Espera a que te respondan.", ok: false }),
+  error: () => ({ texto: "No se pudo enviar. Revisa tu internet e inténtalo de nuevo.", ok: false }),
+};
+
+function AgregarAmigo() {
+  const { buscarCodigo, enviarSolicitud } = useCrew();
+  const [codigo, setCodigo] = useState("");
+  const [encontrado, setEncontrado] = useState<{ nombre: string } | null | undefined>(undefined);
+  const [buscando, setBuscando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [mensaje, setMensaje] = useState<{ texto: string; ok: boolean } | null>(null);
+
+  // Con 6 caracteres busca solo a quién pertenece el código
+  useEffect(() => {
+    setEncontrado(undefined);
+    if (codigo.length !== 6) return;
+    let vivo = true;
+    setBuscando(true);
+    buscarCodigo(codigo).then((r) => {
+      if (!vivo) return;
+      setEncontrado(r);
+      setBuscando(false);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [codigo, buscarCodigo]);
+
+  const enviar = async () => {
+    setEnviando(true);
+    const r = await enviarSolicitud(codigo);
+    setEnviando(false);
+    setMensaje((MENSAJES[r.resultado] ?? MENSAJES.error)(r.nombre ?? encontrado?.nombre));
+    if (r.resultado !== "no_existe" && r.resultado !== "error") {
+      setCodigo("");
+      setEncontrado(undefined);
+    }
   };
 
-  const createCrew = () => {
-    const c: CrewInfo = {
-      id: `crew-${Date.now()}`,
-      nombre: newName.trim() || "Mi Crew",
-      temporada: `Temporada de 8 semanas · ${newDays.length} días pactados`,
-      codigo: randomCode(),
-      conAmigos: false,
-    };
-    const extra = crews.filter((x) => x.id !== BASE_CREW.id).concat(c);
-    setCrews([BASE_CREW, ...extra]);
-    try {
-      localStorage.setItem(CREWS_KEY, JSON.stringify(extra));
-    } catch {
-      /* noop */
-    }
-    setCrewId(c.id);
-    setCreateOpen(false);
-    setNewName("");
-    setInviteOpen(true);
-  };
+  return (
+    <div>
+      <label className="block">
+        <span className="text-sm font-medium text-white/70">Código de tu amigo</span>
+        <input
+          value={codigo}
+          onChange={(e) => {
+            setCodigo(limpiarCodigo(e.target.value));
+            setMensaje(null);
+          }}
+          placeholder="Ej. K7Q2MX"
+          autoCapitalize="characters"
+          autoComplete="off"
+          spellCheck={false}
+          inputMode="text"
+          maxLength={8}
+          className="num mt-2 w-full rounded-2xl border border-white/12 bg-white/[0.05] px-4 py-3.5 text-center text-2xl font-semibold uppercase tracking-[0.3em] placeholder:text-base placeholder:font-normal placeholder:tracking-normal placeholder:text-white/25 focus:border-accent/70 focus:outline-none"
+        />
+      </label>
+
+      <AnimatePresence mode="wait" initial={false}>
+        {codigo.length === 6 && (
+          <motion.div
+            key={codigo + String(encontrado?.nombre)}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="mt-3"
+          >
+            {buscando || encontrado === undefined ? (
+              <p className="flex items-center gap-2 text-sm text-white/50">
+                <RefreshCw className="h-4 w-4 animate-spin" /> Buscando…
+              </p>
+            ) : encontrado ? (
+              <div className="flex items-center gap-3 rounded-2xl bg-white/[0.06] p-3">
+                <Avatar nombre={encontrado.nombre} className="h-11 w-11 text-sm" />
+                <p className="min-w-0 flex-1 truncate text-[15px] font-semibold">{encontrado.nombre}</p>
+                <button
+                  type="button"
+                  onClick={() => void enviar()}
+                  disabled={enviando}
+                  className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-4 py-2.5 text-sm font-semibold text-canvas shadow-glow transition active:scale-95 disabled:opacity-60"
+                >
+                  {enviando ? <RefreshCw className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
+                  Agregar
+                </button>
+              </div>
+            ) : (
+              <p className="text-sm text-danger">No encontramos ese código. Revísalo con tu amigo.</p>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {mensaje && (
+        <motion.p
+          initial={{ opacity: 0, y: -4 }}
+          animate={{ opacity: 1, y: 0 }}
+          className={`mt-3 rounded-2xl px-4 py-3 text-sm leading-snug ${mensaje.ok ? "bg-accent/10 text-accent" : "bg-danger/10 text-danger"}`}
+        >
+          {mensaje.texto}
+        </motion.p>
+      )}
+    </div>
+  );
+}
+
+// ---------- Solicitudes recibidas ----------
+
+function SolicitudesRecibidas() {
+  const { recibidas, responder } = useCrew();
+  if (!recibidas.length) return null;
+  return (
+    <ul className="space-y-2.5">
+      {recibidas.map((s) => (
+        <motion.li
+          key={s.id}
+          layout
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="flex items-center gap-3 rounded-2xl border border-accent/30 bg-accent/[0.08] p-3"
+        >
+          <Avatar nombre={s.nombre} className="h-11 w-11 text-sm" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold">{s.nombre}</span>
+            <span className="block text-xs text-white/50">Quiere unirse a tu Crew</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void responder(s.id, false)}
+            aria-label={`Rechazar a ${s.nombre}`}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/70 transition hover:bg-white/15"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void responder(s.id, true)}
+            className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-4 py-2.5 text-sm font-semibold text-canvas transition active:scale-95"
+          >
+            <Check className="h-4 w-4" />
+            Aceptar
+          </button>
+        </motion.li>
+      ))}
+    </ul>
+  );
+}
+
+// ---------- Hoja de amigos ----------
+
+function AmigosSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { miCodigo, amigos, enviadas, quitar } = useCrew();
+  const [confirmar, setConfirmar] = useState<string | null>(null);
+
+  return (
+    <Sheet open={open} onClose={onClose} label="Amigos">
+      <SheetHeader eyebrow="Tu Crew" title="Amigos" onClose={onClose} />
+
+      <div className="mt-5 space-y-6">
+        <MiCodigo codigo={miCodigo} />
+        <AgregarAmigo />
+        <SolicitudesRecibidas />
+
+        {enviadas.length > 0 && (
+          <section>
+            <Eyebrow>Esperando respuesta</Eyebrow>
+            <ul className="mt-2.5 space-y-2">
+              {enviadas.map((s) => (
+                <li key={s.id} className="flex items-center gap-3 rounded-2xl bg-white/[0.04] p-3">
+                  <Avatar nombre={s.nombre} className="h-9 w-9 text-xs" />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{s.nombre}</span>
+                  <span className="flex items-center gap-1 text-xs text-white/40">
+                    <Clock className="h-3.5 w-3.5" /> Pendiente
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void quitar(s.id)}
+                    className="rounded-full px-2.5 py-1.5 text-xs font-semibold text-white/55 transition hover:bg-white/10 hover:text-white"
+                  >
+                    Cancelar
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <section>
+          <Eyebrow>
+            {amigos.length} {amigos.length === 1 ? "amigo" : "amigos"}
+          </Eyebrow>
+          {amigos.length === 0 ? (
+            <p className="mt-2 text-sm text-white/45">Aún no tienes amigos en tu Crew. Comparte tu código para empezar.</p>
+          ) : (
+            <ul className="mt-2.5 divide-y divide-white/10">
+              {amigos.map((a) => (
+                <li key={a.relId} className="flex items-center gap-3 py-3">
+                  <Avatar nombre={a.nombre} className="h-10 w-10 text-sm" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{a.nombre}</span>
+                    <span className="block truncate text-xs text-white/45">
+                      {a.fila.trenoScore} pts · {a.fila.etiquetaObjetivo || "Su propio objetivo"}
+                    </span>
+                  </span>
+                  {confirmar === a.relId ? (
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmar(null)}
+                        className="rounded-full px-2.5 py-1.5 text-xs font-semibold text-white/55 hover:bg-white/10"
+                      >
+                        No
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmar(null);
+                          void quitar(a.relId);
+                        }}
+                        className="rounded-full bg-danger px-3 py-1.5 text-xs font-semibold text-canvas"
+                      >
+                        Eliminar
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmar(a.relId)}
+                      aria-label={`Eliminar a ${a.nombre}`}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/35 transition hover:bg-white/10 hover:text-danger"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </Sheet>
+  );
+}
+
+// ---------- Pestaña ----------
+
+export function CrewTab() {
+  const { currentUser: u } = useTreno();
+  const crew = useCrew();
+  const { ranking: members, amigos, recibidas, actividad, miCodigo, validar, activo } = crew;
+
+  const [ranking, setRanking] = useState<Ranking>("general");
+  const [amigosOpen, setAmigosOpen] = useState(false);
+  const [recapOpen, setRecapOpen] = useState(false);
+  const [slide, setSlide] = useState(0);
+
+  // Al entrar a la pestaña, se traen las novedades
+  useEffect(() => {
+    void crew.refrescar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const sorted = useMemo(
+    () => members.map((m) => ({ ...m, ...metricOf(m, ranking) })).sort((a, b) => b.v - a.v),
+    [members, ranking]
+  );
+  const solo = amigos.length === 0;
+  const top3 = sorted.slice(0, 3);
+  const miPos = sorted.findIndex(esYo) + 1;
+
+  // Reto: tú contra el amigo más cercano en puntos
+  const porScore = useMemo(() => [...members].sort((a, b) => b.trenoScore - a.trenoScore), [members]);
+  const yoIdx = porScore.findIndex(esYo);
+  const yo = porScore[yoIdx];
+  const rival = solo ? undefined : porScore[yoIdx === 0 ? 1 : yoIdx - 1];
 
   const mvp = porScore[0];
   const mejorRacha = [...members].sort((a, b) => b.rachaDias - a.rachaDias)[0];
   const slides = [
-    { k: "MVP de la semana", big: mvp?.nombre.split(" ")[0] ?? "—", small: `${mvp?.trenoScore ?? 0} puntos` },
-    { k: "Racha más larga", big: `${mejorRacha?.rachaDias ?? 0}`, small: `días · ${mejorRacha?.nombre.split(" ")[0] ?? ""}` },
+    { k: "MVP de la semana", big: mvp ? (esYo(mvp) ? "Tú" : primerNombre(mvp.nombre)) : "—", small: `${mvp?.trenoScore ?? 0} puntos` },
+    {
+      k: "Racha más larga",
+      big: `${mejorRacha?.rachaDias ?? 0}`,
+      small: `días · ${mejorRacha ? (esYo(mejorRacha) ? "tú" : primerNombre(mejorRacha.nombre)) : ""}`,
+    },
     { k: "Tu semana", big: `${yo?.trenoScore ?? 0}`, small: `puntos · vas ${miPos}.º` },
   ];
 
@@ -177,122 +412,136 @@ export function CrewTab() {
       {/* Encabezado */}
       <section className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <Eyebrow>{crew.temporada}</Eyebrow>
-          <button
-            type="button"
-            onClick={() => setPickerOpen(true)}
-            className="mt-1.5 flex max-w-full items-center gap-1.5 text-left"
-            aria-label="Cambiar de Crew"
-          >
-            <h1 className="truncate font-display text-[2rem] font-semibold leading-none tracking-tight sm:text-4xl">
-              {crew.nombre}
-            </h1>
-            <ChevronDown className="h-5 w-5 shrink-0 text-white/50" />
-          </button>
+          <Eyebrow>
+            {solo ? "Compite con tus amigos" : `Tú y ${amigos.length} ${amigos.length === 1 ? "amigo" : "amigos"}`}
+          </Eyebrow>
+          <h1 className="mt-1.5 font-display text-[2rem] font-semibold leading-none tracking-tight sm:text-4xl">Tu Crew</h1>
         </div>
         <button
           type="button"
-          onClick={() => setInviteOpen(true)}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] transition hover:bg-white/10"
-          aria-label="Invitar amigos"
+          onClick={() => setAmigosOpen(true)}
+          className="relative flex h-11 shrink-0 items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] px-4 text-sm font-semibold transition hover:bg-white/10"
+          aria-label={`Amigos${recibidas.length ? `, ${recibidas.length} solicitudes nuevas` : ""}`}
         >
           <UserPlus className="h-[18px] w-[18px]" />
+          <span className="hidden sm:inline">Amigos</span>
+          {recibidas.length > 0 && (
+            <span className="num absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-canvas">
+              {recibidas.length}
+            </span>
+          )}
         </button>
       </section>
 
+      {!activo && (
+        <p className="rounded-2xl bg-warn/10 p-4 text-sm leading-snug text-warn">
+          Inicia sesión con tu cuenta para agregar amigos y competir con ellos.
+        </p>
+      )}
+
+      {/* Solicitudes nuevas, siempre a la vista */}
+      {recibidas.length > 0 && (
+        <section>
+          <Eyebrow className="mb-2.5">Solicitudes nuevas</Eyebrow>
+          <SolicitudesRecibidas />
+        </section>
+      )}
+
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.25fr_1fr] lg:items-start [&>*]:min-w-0">
         <div className="space-y-5">
-          {/* Podio */}
-          {!solo && (
-            <section className="glass-card rounded-card px-4 pb-5 pt-6 sm:px-6">
-              <div className="grid grid-cols-3 items-end gap-2.5">
-                {[top3[1], top3[0], top3[2]].map((m, i) => {
-                  if (!m) return <div key={i} />;
-                  const place = i === 1 ? 1 : i === 0 ? 2 : 3;
-                  const me = m.codigoDemo === "usuario_a";
-                  return (
-                    <div key={m.userId} className="flex flex-col items-center text-center">
-                      <Avatar nombre={m.nombre} src={m.avatar} className={place === 1 ? "h-16 w-16 text-lg" : "h-12 w-12 text-sm"} />
-                      <p className="mt-2 w-full truncate text-xs font-semibold">
-                        {me ? "Tú" : m.nombre.split(" ")[0]}
-                      </p>
-                      <p className="num mt-0.5 text-sm font-semibold text-accent">{m.label}</p>
-                      <motion.div
-                        initial={{ height: 0 }}
-                        animate={{ height: place === 1 ? 96 : place === 2 ? 64 : 48 }}
-                        transition={{ type: "spring", damping: 18, stiffness: 120, delay: place === 1 ? 0.25 : place === 2 ? 0.1 : 0.18 }}
-                        className={`mt-2.5 flex w-full items-start justify-center overflow-hidden rounded-t-2xl pt-2 ${
-                          place === 1 ? "bg-accent text-canvas" : place === 2 ? "bg-white/15" : "bg-white/10"
-                        }`}
-                      >
-                        <span className="num text-xl font-semibold">{place}</span>
-                      </motion.div>
-                    </div>
-                  );
-                })}
+          {solo ? (
+            /* Crew vacío: invitar es el protagonista */
+            <section className="glass-card overflow-hidden rounded-card p-5 sm:p-6">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/15 text-accent">
+                <Users className="h-6 w-6" />
+              </span>
+              <h2 className="mt-4 font-display text-2xl font-semibold leading-tight">Arma tu Crew</h2>
+              <p className="mt-1.5 text-[15px] leading-relaxed text-white/55">
+                Pásale tu código a tus amigos o escribe el de ellos. Cada uno compite según su propio objetivo, así que
+                todos pueden ganar.
+              </p>
+              <div className="mt-5">
+                <MiCodigo codigo={miCodigo} compacto />
               </div>
+              <button
+                type="button"
+                onClick={() => setAmigosOpen(true)}
+                className="mt-3 w-full rounded-full border border-white/15 py-3 text-sm font-semibold transition hover:bg-white/5"
+              >
+                Tengo el código de un amigo
+              </button>
             </section>
-          )}
+          ) : (
+            <>
+              {/* Podio */}
+              <section className="glass-card rounded-card px-4 pb-5 pt-6 sm:px-6">
+                <div className="grid grid-cols-3 items-end gap-2.5">
+                  {[top3[1], top3[0], top3[2]].map((m, i) => {
+                    if (!m) return <div key={i} />;
+                    const place = i === 1 ? 1 : i === 0 ? 2 : 3;
+                    return (
+                      <div key={m.userId} className="flex flex-col items-center text-center">
+                        <Avatar nombre={m.nombre} src={m.avatar} className={place === 1 ? "h-16 w-16 text-lg" : "h-12 w-12 text-sm"} />
+                        <p className="mt-2 w-full truncate text-xs font-semibold">{esYo(m) ? "Tú" : primerNombre(m.nombre)}</p>
+                        <p className="num mt-0.5 text-sm font-semibold text-accent">{m.label}</p>
+                        <motion.div
+                          initial={{ height: 0 }}
+                          animate={{ height: place === 1 ? 96 : place === 2 ? 64 : 48 }}
+                          transition={{ type: "spring", damping: 18, stiffness: 120, delay: place === 1 ? 0.25 : place === 2 ? 0.1 : 0.18 }}
+                          className={`mt-2.5 flex w-full items-start justify-center overflow-hidden rounded-t-2xl pt-2 ${
+                            place === 1 ? "bg-accent text-canvas" : place === 2 ? "bg-white/15" : "bg-white/10"
+                          }`}
+                        >
+                          <span className="num text-xl font-semibold">{place}</span>
+                        </motion.div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
 
-          {/* Ranking */}
-          <section>
-            <div role="tablist" aria-label="Tipo de ranking" className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 lg:mx-0 lg:px-0">
-              {CHIPS.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={ranking === c.id}
-                  onClick={() => setRanking(c.id)}
-                  className={`shrink-0 rounded-full px-4 py-2 text-[13px] font-semibold transition ${
-                    ranking === c.id ? "bg-white text-canvas" : "border border-white/10 text-white/60 hover:text-white"
-                  }`}
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
-
-            {solo ? (
-              <div className="glass-card mt-3 rounded-card p-6 text-center">
-                <p className="font-display text-lg font-semibold">Este Crew es solo tuyo, por ahora</p>
-                <p className="mx-auto mt-1.5 max-w-xs text-sm text-white/50">
-                  Invita a tus amigos con el código para empezar a competir de forma justa.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setInviteOpen(true)}
-                  className="mt-4 rounded-full bg-accent px-6 py-3 text-sm font-semibold text-canvas shadow-glow"
-                >
-                  Invitar amigos
-                </button>
-              </div>
-            ) : (
-              <ol className="glass-card mt-3 divide-y divide-white/10 rounded-card px-4 sm:px-5">
-                {sorted.map((m, i) => {
-                  const me = m.codigoDemo === "usuario_a";
-                  return (
-                    <li key={m.userId} className={`flex items-center gap-3.5 py-3.5 ${me ? "-mx-4 rounded-2xl bg-accent/10 px-4 sm:-mx-5 sm:px-5" : ""}`}>
-                      <span className={`num w-5 text-center text-sm font-semibold ${i === 0 ? "text-accent" : "text-white/40"}`}>{i + 1}</span>
-                      <Avatar nombre={m.nombre} src={m.avatar} className="h-10 w-10 text-sm" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold">
-                          {me ? `${m.nombre.split(" ")[0]} (tú)` : m.nombre}
+              {/* Ranking */}
+              <section>
+                <div role="tablist" aria-label="Tipo de ranking" className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 lg:mx-0 lg:px-0">
+                  {CHIPS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={ranking === c.id}
+                      onClick={() => setRanking(c.id)}
+                      className={`shrink-0 rounded-full px-4 py-2 text-[13px] font-semibold transition ${
+                        ranking === c.id ? "bg-white text-canvas" : "border border-white/10 text-white/60 hover:text-white"
+                      }`}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+                <ol className="glass-card mt-3 divide-y divide-white/10 rounded-card px-4 sm:px-5">
+                  {sorted.map((m, i) => {
+                    const me = esYo(m);
+                    return (
+                      <li key={m.userId} className={`flex items-center gap-3.5 py-3.5 ${me ? "-mx-4 rounded-2xl bg-accent/10 px-4 sm:-mx-5 sm:px-5" : ""}`}>
+                        <span className={`num w-5 text-center text-sm font-semibold ${i === 0 ? "text-accent" : "text-white/40"}`}>{i + 1}</span>
+                        <Avatar nombre={m.nombre} src={m.avatar} className="h-10 w-10 text-sm" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold">{me ? `${primerNombre(m.nombre)} (tú)` : m.nombre}</span>
+                          <span className="block truncate text-xs text-white/45">{m.sub}</span>
                         </span>
-                        <span className="block truncate text-xs text-white/45">{m.sub}</span>
-                      </span>
-                      <span className="num text-base font-semibold">{m.label}</span>
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-          </section>
+                        <span className="num text-base font-semibold">{m.label}</span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </section>
+            </>
+          )}
         </div>
 
         <div className="space-y-5">
           {/* Reto */}
-          {rival && yo && !solo && (
+          {rival && yo && (
             <section className="rounded-card bg-white p-5 text-canvas">
               <div className="flex items-center justify-between gap-3">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-canvas px-3 py-1 text-[11px] font-semibold text-white">
@@ -302,12 +551,12 @@ export function CrewTab() {
                 <span className="text-xs font-medium text-canvas/60">Esta semana</span>
               </div>
               <h2 className="mt-3 font-display text-lg font-semibold leading-snug">
-                Tú vs. {rival.nombre.split(" ")[0]}: ¿quién cierra la semana con más puntos?
+                Tú vs. {primerNombre(rival.nombre)}: ¿quién cierra la semana con más puntos?
               </h2>
               <div className="mt-4 grid grid-cols-2 gap-2.5 text-center">
                 {[
                   { n: "Tú", s: yo.trenoScore, lead: yo.trenoScore >= rival.trenoScore },
-                  { n: rival.nombre.split(" ")[0], s: rival.trenoScore, lead: rival.trenoScore > yo.trenoScore },
+                  { n: primerNombre(rival.nombre), s: rival.trenoScore, lead: rival.trenoScore > yo.trenoScore },
                 ].map((p) => (
                   <div key={p.n} className={`rounded-2xl p-3.5 ${p.lead ? "bg-canvas text-white" : "bg-canvas/10"}`}>
                     <p className="text-xs opacity-70">{p.n}</p>
@@ -315,196 +564,99 @@ export function CrewTab() {
                   </div>
                 ))}
               </div>
-              <p className="mt-3.5 text-xs font-medium text-canvas/65">
-                🥤 Apuesta: el que pierda invita los batidos de proteína.
-              </p>
+              <p className="mt-3.5 text-xs font-medium text-canvas/65">🥤 Apuesta: el que pierda invita los batidos de proteína.</p>
             </section>
           )}
 
-          {/* Feed */}
+          {/* Actividad */}
           <section className="glass-card rounded-card p-5">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-lg font-semibold">Actividad</h2>
-              <button
-                type="button"
-                onClick={() => {
-                  setSlide(0);
-                  setRecapOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold transition hover:bg-white/15"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-accent" />
-                Recap semanal
-              </button>
+              {!solo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSlide(0);
+                    setRecapOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold transition hover:bg-white/15"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-accent" />
+                  Recap semanal
+                </button>
+              )}
             </div>
-            <ul className="mt-4 divide-y divide-white/10">
-              {feed
-                .filter((f) => crew.conAmigos || f.userId === u.id)
-                .slice(0, 8)
-                .map((ev) => (
-                  <li key={ev.id} className="flex gap-3 py-4 first:pt-0 last:pb-0">
-                    <Avatar nombre={ev.autor} src={ev.avatar} className="h-10 w-10 text-sm" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] text-white/45">
-                        <span className="font-semibold text-white">{ev.userId === u.id ? "Tú" : ev.autor}</span> · {ev.haceTiempo}
-                      </p>
-                      <p className="mt-0.5 text-sm font-semibold leading-snug">{ev.titulo}</p>
-                      <p className="mt-0.5 text-[13px] leading-snug text-white/50">{ev.subtitulo}</p>
 
-                      {ev.tipo === "checkin" && ev.gesto && (
-                        <div className="mt-2.5">
-                          {ev.foto && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={ev.foto} alt={`Check-in: ${ev.gesto}`} className="aspect-[4/3] w-full max-w-xs rounded-2xl object-cover" />
-                          )}
-                          <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.07] px-2.5 py-1 text-xs font-semibold text-white/70">
-                              <Hand className="h-3.5 w-3.5" />
-                              {ev.gesto}
-                            </span>
-                            {ev.userId === u.id ? (
-                              <span className="text-xs text-white/45">
-                                {(ev.validaciones ?? 0) > 0 ? `✓ Validado por ${ev.validaciones}` : "Esperando validación del Crew"}
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => validateCheckIn(ev.id)}
-                                disabled={ev.validoPorMi}
-                                className="inline-flex items-center gap-1.5 rounded-full bg-accent/15 px-3 py-1 text-xs font-semibold text-accent disabled:opacity-60"
-                              >
-                                <Check className="h-3.5 w-3.5" />
-                                {ev.validoPorMi ? "Validado" : "Validar gesto"}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {ev.sospechaOutlier && (
-                        <button
-                          type="button"
-                          onClick={() => validateMatePr(ev.id)}
-                          className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-warn/15 px-3 py-1 text-xs font-semibold text-warn"
-                        >
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                          Validar este récord
-                        </button>
-                      )}
-                      {ev.validadoPor && !ev.sospechaOutlier && (
-                        <p className="mt-1.5 flex items-center gap-1 text-xs text-accent">
-                          <Check className="h-3 w-3" /> Validado por {ev.validadoPor.split(" ")[0]}
+            {actividad.length === 0 ? (
+              <p className="mt-3 text-sm leading-relaxed text-white/45">
+                Aquí verás los check-ins y récords tuyos y de tus amigos. Haz tu check-in de hoy para estrenar el muro.
+              </p>
+            ) : (
+              <ul className="mt-4 divide-y divide-white/10">
+                {actividad.slice(0, 15).map((ev) => {
+                  const mio = ev.userId === u.id;
+                  const local = !!ev.porPublicar;
+                  return (
+                    <li key={ev.id} className="flex gap-3 py-4 first:pt-0 last:pb-0">
+                      <Avatar nombre={ev.autor} src={ev.avatar} className="h-10 w-10 text-sm" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] text-white/45">
+                          <span className="font-semibold text-white">{mio ? "Tú" : ev.autor}</span> · {ev.haceTiempo}
+                          {local && activo && " · publicando…"}
                         </p>
-                      )}
+                        <p className="mt-0.5 text-sm font-semibold leading-snug">{ev.titulo}</p>
+                        <p className="mt-0.5 text-[13px] leading-snug text-white/50">{ev.subtitulo}</p>
 
-                      <FeedActions ev={ev} />
-                    </div>
-                  </li>
-                ))}
-            </ul>
+                        {ev.tipo === "checkin" && ev.gesto && (
+                          <div className="mt-2.5">
+                            {ev.foto && (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={ev.foto} alt={`Check-in: ${ev.gesto}`} className="aspect-[4/3] w-full max-w-xs rounded-2xl object-cover" />
+                            )}
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.07] px-2.5 py-1 text-xs font-semibold text-white/70">
+                                <Hand className="h-3.5 w-3.5" />
+                                {ev.gesto}
+                              </span>
+                              {mio ? (
+                                <span className="text-xs text-white/45">
+                                  {(ev.validaciones ?? 0) > 0
+                                    ? `✓ Validado por ${ev.validaciones} ${ev.validaciones === 1 ? "amigo" : "amigos"}`
+                                    : solo
+                                    ? "Tus amigos validarán tu gesto"
+                                    : "Esperando validación del Crew"}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => void validar(ev.id)}
+                                  disabled={ev.validoPorMi}
+                                  className="inline-flex items-center gap-1.5 rounded-full bg-accent/15 px-3 py-1 text-xs font-semibold text-accent disabled:opacity-60"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                  {ev.validoPorMi ? "Validado" : "Validar gesto"}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {!local && activo && <FeedActions ev={ev} />}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </section>
         </div>
       </div>
 
-      {/* Cambiar / crear Crew */}
-      <Sheet open={pickerOpen} onClose={() => setPickerOpen(false)} label="Mis Crews">
-        <SheetHeader title="Mis Crews" onClose={() => setPickerOpen(false)} />
-        <ul className="mt-5 space-y-2.5">
-          {crews.map((c) => (
-            <li key={c.id}>
-              <button
-                type="button"
-                onClick={() => {
-                  setCrewId(c.id);
-                  setPickerOpen(false);
-                }}
-                className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-4 text-left transition ${
-                  c.id === crewId ? "border-accent bg-accent/10" : "border-white/10 hover:bg-white/[0.05]"
-                }`}
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-semibold">{c.nombre}</span>
-                  <span className="block truncate text-xs text-white/45">{c.temporada}</span>
-                </span>
-                {c.id === crewId && <Check className="h-4 w-4 shrink-0 text-accent" />}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <button
-          type="button"
-          onClick={() => {
-            setPickerOpen(false);
-            setCreateOpen(true);
-          }}
-          className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-dashed border-white/20 py-3.5 text-sm font-semibold text-white/70 transition hover:bg-white/5"
-        >
-          <Plus className="h-4 w-4" />
-          Crear un Crew
-        </button>
-      </Sheet>
-
-      <Sheet open={createOpen} onClose={() => setCreateOpen(false)} label="Crear Crew">
-        <SheetHeader eyebrow="Nuevo Crew" title="Arma tu grupo" onClose={() => setCreateOpen(false)} />
-        <label className="mt-5 block">
-          <span className="text-sm font-medium text-white/60">Nombre</span>
-          <input
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            maxLength={40}
-            placeholder="Ej. Titanes del Surco"
-            className="mt-2 w-full rounded-2xl border border-white/12 bg-white/[0.05] px-4 py-3.5 text-base font-semibold placeholder:text-white/25 focus:border-accent/70 focus:outline-none"
-          />
-        </label>
-        <p className="mb-2 mt-5 text-sm font-medium text-white/60">Días pactados</p>
-        <div className="grid grid-cols-7 gap-1.5">
-          {DIAS.map((d, i) => {
-            const on = newDays.includes(i + 1);
-            return (
-              <button
-                key={d}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setNewDays((p) => (p.includes(i + 1) ? p.filter((x) => x !== i + 1) : [...p, i + 1].sort()))}
-                className={`rounded-xl border py-3 text-sm font-semibold transition ${on ? "border-accent bg-accent text-canvas" : "border-white/10 text-white/60"}`}
-              >
-                {d}
-              </button>
-            );
-          })}
-        </div>
-        <button
-          type="button"
-          onClick={createCrew}
-          disabled={newDays.length === 0}
-          className="mt-6 w-full rounded-full bg-accent py-4 text-base font-semibold text-canvas shadow-glow disabled:opacity-40"
-        >
-          Crear Crew
-        </button>
-      </Sheet>
-
-      {/* Invitar */}
-      <Sheet open={inviteOpen} onClose={() => setInviteOpen(false)} label="Invitar">
-        <SheetHeader eyebrow={crew.nombre} title="Invita a tus amigos" onClose={() => setInviteOpen(false)} />
-        <p className="mt-3 text-[15px] leading-relaxed text-white/60">
-          Comparte este código. Cada persona compite según su propio objetivo, así que todos pueden ganar.
-        </p>
-        <button
-          type="button"
-          onClick={() => copy(crew.codigo)}
-          className="mt-5 flex w-full items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.05] px-5 py-4 transition hover:bg-white/[0.08]"
-        >
-          <span className="num text-2xl font-semibold tracking-wider text-accent">{crew.codigo}</span>
-          <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
-            {copied ? <Check className="h-4 w-4 text-accent" /> : <Copy className="h-4 w-4" />}
-            {copied ? "Copiado" : "Copiar"}
-          </span>
-        </button>
-      </Sheet>
+      <AmigosSheet open={amigosOpen} onClose={() => setAmigosOpen(false)} />
 
       {/* Recap */}
       <Sheet open={recapOpen} onClose={() => setRecapOpen(false)} label="Recap semanal" maxWidth="max-w-sm">
-        <SheetHeader eyebrow="Recap semanal" title={crew.nombre} onClose={() => setRecapOpen(false)} />
+        <SheetHeader eyebrow="Recap semanal" title="Tu Crew" onClose={() => setRecapOpen(false)} />
         <button
           type="button"
           onClick={() => (slide < slides.length - 1 ? setSlide(slide + 1) : setRecapOpen(false))}
@@ -518,7 +670,9 @@ export function CrewTab() {
               {slides[slide].small}
             </span>
           </span>
-          <span className="text-xs font-medium opacity-60">Toca para continuar · {slide + 1}/{slides.length}</span>
+          <span className="text-xs font-medium opacity-60">
+            Toca para continuar · {slide + 1}/{slides.length}
+          </span>
         </button>
       </Sheet>
     </div>

@@ -44,6 +44,8 @@ interface CloudCtx {
   configurado: boolean;
   /** Ya se leyó si hay sesión guardada (para no mostrar el login un instante de más). */
   sesionLista: boolean;
+  /** Id de tu cuenta (null sin sesión). */
+  userId: string | null;
   email: string | null;
   estado: EstadoNube;
   ultimo: string | null;
@@ -412,6 +414,7 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
     () => ({
       configurado,
       sesionLista,
+      userId,
       email,
       estado,
       ultimo,
@@ -430,6 +433,7 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
     [
       configurado,
       sesionLista,
+      userId,
       email,
       estado,
       ultimo,

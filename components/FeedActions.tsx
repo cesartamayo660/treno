@@ -4,13 +4,16 @@ import React, { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { MessageCircle, Plus, Send, SmilePlus } from "lucide-react";
 import { Avatar } from "@/components/ui";
-import { EMOJIS_CREW, FeedItem, useTreno } from "@/lib/store";
+import { EMOJIS_CREW, FeedItem } from "@/lib/store";
+import { useCrew } from "@/lib/crew";
 
 const RAPIDAS = ["¡Bestial! 🔥", "Eso, máquina 💪", "¡A romperla! ⚡"];
 
 /** Reacciones (con selector de emojis) y comentarios cortos de una publicación del Crew. */
 export function FeedActions({ ev }: { ev: FeedItem }) {
-  const { toggleReaction, addComment } = useTreno();
+  const { reaccionar, comentar } = useCrew();
+  const toggleReaction = (id: string, emoji: string) => void reaccionar(id, emoji);
+  const addComment = (id: string, texto: string) => void comentar(id, texto);
   const [picker, setPicker] = useState(false);
   const [abierto, setAbierto] = useState(false);
   const [texto, setTexto] = useState("");

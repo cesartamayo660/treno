@@ -11,7 +11,8 @@ La app es una **versión final de usuario único**, sin zona de demostración. S
 
 - Flujo: `app/page.tsx` → splash → **Onboarding** (si no hay usuario) → app con 5 pestañas (Hoy · Entrenar · Cuerpo · Crew · Perfil).
 - **Todo se guarda en `localStorage`** (no hay backend aún). Claves: `treno:v2` (usuario, Crew, feed, tema), `treno:training:v1` (rutinas, historial, sesión activa), `treno:photos` (fotos de progreso), `treno:crews` (Crews creados), `treno:badges:v1` (fecha de cada insignia), `treno:creature:v1` (última etapa vista de la criatura), `treno:notif` (aviso del descanso). "Borrar mis datos" limpia todas y recarga la página.
-- El usuario arranca **desde cero** (sin historial inventado). El Crew trae amigos de ejemplo (Mateo, Valentina, Lucas, Camila, Sebastián) para que rankings y feed no estén vacíos; sus datos son semilla en `lib/demoData.ts`.
+- El usuario arranca **desde cero** (sin historial inventado). **No hay amigos ficticios**: el Crew es real (ver abajo).
+- **Crew real (Supabase, `supabase/migrations/003_amigos.sql`)**: cada cuenta tiene un **código de amigo** de 6 caracteres sin letras confusas (tabla `perfiles`, también guarda nombre y `stats` = su fila del ranking; peso/estatura en 0 si no comparte kilos). Agregar: escribes el código → `buscar_por_codigo` muestra el nombre → `enviar_solicitud` (si el otro ya te había invitado, se aceptan los dos). Aceptar/rechazar con `responder_solicitud`; cancelar o eliminar borrando la fila de `amistades`. Actividad (`actividad`, check-ins con foto y PR), `reacciones` (✅ = validar gesto) y `comentarios`: solo los ven tú y tus amigos aceptados (RLS probada con usuarios de prueba). `lib/crew.tsx` (`CrewProvider`, dentro de `TrenoProvider`) publica tu perfil, tus eventos `porPublicar` y refresca cada 30 s con la app visible. El Crew es uno solo (tú + amigos); se quitaron los Crews de grupo locales (`treno:crews` ya no se usa) y los rankings Subida de carga y Meta (no tenían datos reales).
 - **Cuenta obligatoria + respaldo en la nube (Supabase, proyecto `treno`, São Paulo)**: si Supabase está configurado, `page.tsx` muestra `AuthScreen` (Crear cuenta / Iniciar sesión con correo y contraseña ≥ 8; verificación y "¿Olvidaste tu contraseña?" con **código de 6 dígitos** que vence en 15 min, nunca enlaces) antes del onboarding; tras entrar, `CargandoCuenta` mientras se traen los datos. Correos en español enviados por SMTP de Gmail (cuenta de César, contraseña de aplicación); plantillas "Confirm sign up" y "Reset password" usan `{{ .Token }}`. Redirect URLs: trenitos.vercel.app (la app publicada; treno-smoky ya no existe) y localhost 3000/3100/3300. Tabla `respaldo` (`supabase/migrations/002_respaldo_nube.sql`, RLS: cada usuario solo ve lo suyo). `lib/cloud.tsx` (`CloudProvider`, el más externo) sincroniza al entrar/abrir/volver tras 2 min y sube cambios cada 5 s; si la nube trae algo nuevo lo escribe en localStorage y recarga. Reglas en `lib/syncPlan.ts` (con tests): primera vez en un aparato manda la nube; luego gana quien cambió; si cambiaron los dos, gana el aparato. Cerrar sesión guarda, limpia el aparato y recarga. Meta local en `treno:sync:v1`; `treno:notif` no se sincroniza. La URL y la clave **publicable** van por defecto en `lib/supabase.ts` (son públicas por diseño; nunca poner ahí la secreta), `.env.local` puede sobrescribirlas. La 001 (tablas relacionales del Crew real) sigue sin usarse.
 
 ## Stack
@@ -56,18 +57,19 @@ lib/
   store.tsx           TrenoProvider: usuario, Crew, feed, tema, check-in, peso, persistencia
   training.tsx        TrainingProvider: rutinas, sesión activa, descanso, historial REAL
   gestures.ts         30 gestos de mano y gesto del día (determinista por fecha)
-  exercisesData.ts    biblioteca de 65 ejercicios · demoData.ts amigos semilla
+  exercisesData.ts    biblioteca de 65 ejercicios · demoData.ts tipos (DemoUser, CrewMemberRankingRow)
   plates.ts           discos por lado (gramos enteros) · overload.ts sobrecarga progresiva (doble progresión)
   muscles.ts          estado muscular por recencia · projection.ts proyección de meta (recta de tendencia + rango)
   badges.ts           catálogo de 26 insignias y evaluación · badgesProvider.tsx persistencia y avisos
   creature.ts         XP de por vida y 5 etapas · shareCard.ts tarjeta 1080×1920 en <canvas> + Web Share
   cloud.tsx           CloudProvider: sesión y respaldo en Supabase · syncPlan.ts decide subir/bajar por caja
+  crew.tsx            CrewProvider: código de amigo, solicitudes, ranking y actividad reales
   pwa.ts              service worker, instalación y notificaciones · wakeLock.ts pantalla encendida
 scripts/        publicar-index.mjs · servir.mjs · generar-iconos.mjs
 public/         manifest.json · sw.js (offline) · iconos PNG/SVG
 ```
 
-Providers en `layout.tsx`: `CloudProvider` > `TrenoProvider` > `TrainingProvider` > `BadgesProvider` (el entrenamiento vive por encima de las pestañas para que la sesión y el descanso sigan mientras navegas). En `page.tsx` se montan, sobre cualquier pestaña, `PrCelebration`, `BadgeToast` y `EvolutionWatcher`. `Sheet` acepta `z` para abrirse encima del modo gimnasio (z-70).
+Providers en `layout.tsx`: `CloudProvider` > `TrenoProvider` > `CrewProvider` > `TrainingProvider` > `BadgesProvider` (el entrenamiento vive por encima de las pestañas para que la sesión y el descanso sigan mientras navegas). En `page.tsx` se montan, sobre cualquier pestaña, `PrCelebration`, `BadgeToast` y `EvolutionWatcher`. `Sheet` acepta `z` para abrirse encima del modo gimnasio (z-70).
 
 ## Diseño (no romper)
 
@@ -92,7 +94,7 @@ Providers en `layout.tsx`: `CloudProvider` > `TrenoProvider` > `TrainingProvider
 - **Insignias**: 26, con rareza (común → legendaria) y progreso; un solo acento (más rara = más llena y con destello). Quien ya tenía datos recibe las ya cumplidas en silencio.
 - **Criatura Treno**: evoluciona con XP de toda la vida (nunca retrocede). Cachorro 0 · Atleta 120 · Bestia 350 · Titán 800 · Leyenda 1600.
 - **Compartir**: tarjeta vertical 1080×1920 dibujada en canvas, compartida como imagen con el menú nativo (WhatsApp); en escritorio guarda la imagen y abre `wa.me` con el texto.
-- **Crew (prototipo)**: reacciones con selector, comentarios cortos y respuestas simuladas de los amigos de ejemplo a tus check-ins y PR (marcadas `simulado`); con el backend serán reales.
+- **Crew**: reacciones con selector, comentarios cortos y validación del gesto, todo real entre amigos. Sin amigos, la pestaña muestra "Arma tu Crew" con tu código; las solicitudes nuevas aparecen arriba y con contador en el botón Amigos.
 - **App instalable (PWA)**: manifest con PNG, service worker (red primero en páginas, caché para estáticos; solo en https/http, no en `file://` ni en desarrollo), botón instalar en Perfil, aviso de fin de descanso solo si la app está en segundo plano y el usuario lo permitió. En iPhone los avisos requieren instalarla.
 - Privacidad: peso y medidas privados por defecto; el Crew solo ve % y puntos salvo que el usuario lo active.
 

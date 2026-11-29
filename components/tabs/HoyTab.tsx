@@ -13,6 +13,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { useTreno } from "@/lib/store";
+import { useCrew } from "@/lib/crew";
 import { isoWeekday, todayIso } from "@/lib/freshUser";
 import { gestoDelDia } from "@/lib/gestures";
 import { CheckInSheet } from "@/components/CheckInSheet";
@@ -36,7 +37,8 @@ const WEEK = [
 ];
 
 export function HoyTab({ onNavigateTab }: HoyTabProps) {
-  const { currentUser: u, crewMembers, doCheckInToday } = useTreno();
+  const { currentUser: u, doCheckInToday } = useTreno();
+  const { ranking: crewMembers } = useCrew();
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [scoreOpen, setScoreOpen] = useState(false);
   const [celebrate, setCelebrate] = useState(false);
@@ -234,7 +236,9 @@ export function HoyTab({ onNavigateTab }: HoyTabProps) {
             <span className="min-w-0 flex-1">
               <Eyebrow>Tu Crew</Eyebrow>
               <span className="mt-1 block truncate text-[15px] font-semibold">
-                {miPos === 1
+                {crewMembers.length <= 1
+                  ? "Agrega a tus amigos y compite"
+                  : miPos === 1
                   ? "Vas 1.º esta semana"
                   : `Vas ${miPos}.º · a ${diffPts} pts de ${siguiente?.nombre.split(" ")[0]}`}
               </span>
