@@ -8,9 +8,11 @@ import {
   Lock,
   MapPin,
   Moon,
+  Pencil,
   RotateCcw,
   Scale,
   Smartphone,
+  Smile,
   Sun,
   Target,
 } from "lucide-react";
@@ -19,6 +21,8 @@ import { useCloud } from "@/lib/cloud";
 import { CuentaFila } from "@/components/CloudAccount";
 import { BadgesSection } from "@/components/badges";
 import { CreatureCard } from "@/components/Creature";
+import { AvatarPicker } from "@/components/AvatarMarca";
+import { EditarPerfil } from "@/components/EditarPerfil";
 import {
   activarNotificaciones,
   desactivarNotificaciones,
@@ -33,6 +37,8 @@ export function PerfilTab() {
 
   const [unit, setUnit] = useState<"kg" | "lb">("kg");
   const [confirmReset, setConfirmReset] = useState(false);
+  const [editarOpen, setEditarOpen] = useState(false);
+  const [avatarOpen, setAvatarOpen] = useState(false);
 
   // Aviso del descanso (notificación del sistema): solo se activa si lo permites
   const [notifs, setNotifs] = useState(false);
@@ -91,7 +97,17 @@ export function PerfilTab() {
           {/* Identidad */}
           <section className="glass-card rounded-card p-5 sm:p-6">
             <div className="flex items-center gap-4">
-              <Avatar nombre={u.nombre} src={u.avatar} className="h-16 w-16 text-xl" />
+              <button
+                type="button"
+                onClick={() => setAvatarOpen(true)}
+                aria-label="Cambiar mi avatar"
+                className="group relative shrink-0 rounded-full transition active:scale-95"
+              >
+                <Avatar nombre={u.nombre} src={u.avatar} className="h-16 w-16 text-xl" />
+                <span className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-accent text-canvas ring-2 ring-raised">
+                  <Pencil className="h-3 w-3" />
+                </span>
+              </button>
               <div className="min-w-0">
                 <h2 className="truncate font-display text-2xl font-semibold tracking-tight">{u.nombre}</h2>
                 <p className="truncate text-sm text-white/50">{u.handle}</p>
@@ -130,6 +146,25 @@ export function PerfilTab() {
               <MapPin className="h-3.5 w-3.5" />
               {u.sedeGym}
             </p>
+
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setEditarOpen(true)}
+                className="flex items-center justify-center gap-2 rounded-full border border-white/15 py-3 text-sm font-semibold transition hover:bg-white/5 active:scale-[0.99]"
+              >
+                <Pencil className="h-4 w-4" />
+                Editar mis datos
+              </button>
+              <button
+                type="button"
+                onClick={() => setAvatarOpen(true)}
+                className="flex items-center justify-center gap-2 rounded-full border border-white/15 py-3 text-sm font-semibold transition hover:bg-white/5 active:scale-[0.99]"
+              >
+                <Smile className="h-4 w-4" />
+                Cambiar avatar
+              </button>
+            </div>
           </section>
 
           {/* Estadísticas */}
@@ -270,6 +305,9 @@ export function PerfilTab() {
         <Award className="h-3.5 w-3.5" />
         {nube.email ? "TRENO · tus datos se guardan en este dispositivo y en tu cuenta" : "TRENO · tus datos se guardan solo en este dispositivo"}
       </p>
+
+      <EditarPerfil open={editarOpen} onClose={() => setEditarOpen(false)} />
+      <AvatarPicker open={avatarOpen} onClose={() => setAvatarOpen(false)} />
 
       <Sheet open={instalarOpen} onClose={() => setInstalarOpen(false)} label="Instalar TRENO">
         <SheetHeader eyebrow="Sin tienda de apps" title="Instala TRENO en tu celular" onClose={() => setInstalarOpen(false)} />

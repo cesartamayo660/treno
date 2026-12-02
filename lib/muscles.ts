@@ -40,13 +40,13 @@ export function nivelPara(diasDesde: number | null): Nivel {
 
 export function estadoMuscular(
   historial: Record<string, { fecha: string }[]>,
-  grupoDe: (ejercicioId: string) => Grupo | undefined,
+  grupoDe: (ejercicioId: string) => string | undefined,
   hoy: string
 ): EstadoMuscular[] {
   const fechasPorGrupo = new Map<Grupo, Set<string>>();
   for (const [id, entradas] of Object.entries(historial)) {
-    const g = grupoDe(id);
-    if (!g) continue;
+    const g = grupoDe(id) as Grupo | undefined;
+    if (!g || GRUPOS.indexOf(g) < 0) continue;
     const set = fechasPorGrupo.get(g) ?? new Set<string>();
     for (const e of entradas) set.add(e.fecha.slice(0, 10));
     fechasPorGrupo.set(g, set);

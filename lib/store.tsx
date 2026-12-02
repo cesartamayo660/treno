@@ -20,6 +20,7 @@ import {
   GYMS_LIST,
   isoWeekday,
   recomputeScore,
+  slugNombre,
   todayIso,
 } from "./freshUser";
 
@@ -77,6 +78,15 @@ interface TrenoContextValue {
     diasPactados: number[];
     sedeGym: string;
   }) => void;
+  /** Corrige los datos del alta (nombre, sede, días, medidas y objetivo). */
+  editarDatos: (d: {
+    nombre: string;
+    sedeGym: string;
+    diasPactados: number[];
+    perfil: BodyProfileInput;
+  }) => void;
+  /** Elige el avatar ("" = iniciales, "treno:<id>" = avatar de la marca). */
+  setAvatar: (avatar: string) => void;
   resetApp: () => void;
   doCheckInToday: (foto: string, gesto: { id: string; nombre: string }) => void;
   registerNewWeight: (pesoKg: number, cinturaCm?: number) => void;
@@ -118,7 +128,7 @@ function myRow(u: DemoUser): CrewMemberRankingRow {
     codigoDemo: "usuario_a",
     nombre: u.nombre,
     handle: u.handle,
-    avatar: "",
+    avatar: u.avatar,
     objetivo: u.perfilActual.objetivo,
     etiquetaObjetivo: u.reporteActual.meta.etiquetaObjetivo,
     estaturaCm: u.perfilActual.estaturaCm,
@@ -238,6 +248,40 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
     setFeed([]);
     setOnboarded(true);
   };
+
+  const editarDatos: TrenoContextValue["editarDatos"] = ({ nombre, sedeGym, diasPactados, perfil }) => {
+    const limpio = nombre.trim() || user.nombre;
+    const hoy = todayIso();
+    const { pesoKg, cinturaCm, ...resto } = perfil;
+    // Datos fijos (estatura, edad, objetivo…) se corrigen también en el punto de partida;
+    // peso y cintura cuentan como un pesaje de hoy para no falsear tu progreso.
+    const inicial: BodyProfileInput = { ...user.perfilInicial, ...resto };
+    const actual: BodyProfileInput = { ...user.perfilActual, ...resto, pesoKg, cinturaCm };
+    const fecha = user.reporteInicial.meta.fechaInicio || hoy;
+    const next: DemoUser = {
+      ...user,
+      nombre: limpio,
+      handle: `@${slugNombre(limpio) || "atleta"}`,
+      sedeGym,
+      diasPactadosSemana: diasPactados.length ? [...diasPactados].sort() : user.diasPactadosSemana,
+      perfilInicial: inicial,
+      perfilActual: actual,
+      reporteInicial: calculateFullBodyReport(inicial, fecha),
+      reporteActual: calculateFullBodyReport(actual, fecha),
+    };
+    if (pesoKg !== user.perfilActual.pesoKg || cinturaCm !== user.perfilActual.cinturaCm) {
+      const sinHoy = user.pesajesUltimos14Dias.filter((p) => p.fecha !== hoy);
+      const previo =
+        user.pesajesHistoricos ?? user.pesajesUltimos14Dias.map((p) => ({ fecha: p.fecha, pesoKg: p.pesoKg }));
+      next.pesajesHistoricos = [...previo.filter((p) => p.fecha !== hoy), { fecha: hoy, pesoKg }].slice(-90);
+      next.pesajesUltimos14Dias = [...sinHoy, { fecha: hoy, pesoKg, cinturaCm }].slice(-14);
+    }
+    next.scoreSemanaActual = recomputeScore(next);
+    setUser(next);
+    setCustomProfile(actual);
+  };
+
+  const setAvatar = (avatar: string) => setUser((u) => ({ ...u, avatar }));
 
   const resetApp = () => {
     // Borra TODO lo que guarda la app (perfil, entrenamientos, fotos, Crews e insignias)
@@ -402,6 +446,8 @@ export function TrenoProvider({ children }: { children: React.ReactNode }) {
         customReport,
         updateCustomProfile,
         completeOnboarding,
+        editarDatos,
+        setAvatar,
         resetApp,
         doCheckInToday,
         registerNewWeight,

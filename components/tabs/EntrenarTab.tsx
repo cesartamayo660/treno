@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion, Reorder, useDragControls } from "framer-motion";
 import {
   Area,
@@ -19,6 +19,7 @@ import {
   GripVertical,
   HelpCircle,
   Maximize2,
+  Minus,
   Pencil,
   Play,
   Plus,
@@ -33,13 +34,16 @@ import { EXERCISES_LIBRARY, ExerciseItem } from "@/lib/exercisesData";
 import { calculate1RM } from "@/lib/bodyMetrics";
 import {
   Block,
+  CARDIO_MIN_DEFECTO,
   exerciseById,
   Routine,
+  RoutineInput,
   SessionSummary,
   STARTER_ROUTINES,
   useNow,
   useTraining,
 } from "@/lib/training";
+import { CardioPanel } from "@/components/CardioPanel";
 import { useTreno } from "@/lib/store";
 import { Eyebrow, Sheet, SheetHeader } from "@/components/ui";
 import { Confetti, Item, Stagger } from "@/components/motion";
@@ -53,10 +57,121 @@ import { sugerirSiguiente } from "@/lib/overload";
 import { estadoMuscular, grupoMasDescuidado } from "@/lib/muscles";
 import { todayIso } from "@/lib/freshUser";
 
-const MUSCLES = ["Todos", "Pecho", "Espalda", "Piernas", "Glúteos", "Hombros", "Brazos", "Core"] as const;
+const MUSCLES = ["Todos", "Pecho", "Espalda", "Piernas", "Glúteos", "Hombros", "Brazos", "Core", "Cardio"] as const;
+const GRUPOS_FUERZA: ExerciseItem["grupoMuscular"][] = ["Pecho", "Espalda", "Piernas", "Glúteos", "Hombros", "Brazos", "Core"];
+const EQUIPOS: ExerciseItem["equipo"][] = ["Barra", "Mancuernas", "Máquina", "Polea", "Peso corporal", "Otro"];
 const REST_OPTIONS = [60, 90, 120, 180];
 
 const nombreEj = (id: string) => exerciseById(id)?.nombre ?? "Ejercicio";
+const esCardioId = (id: string) => exerciseById(id)?.tipo === "cardio";
+
+/* ───────────────────────── Crear ejercicio propio ───────────────────────── */
+function NuevoEjercicio({
+  open,
+  onClose,
+  inicial = "",
+  onCreated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  inicial?: string;
+  onCreated: (id: string) => void;
+}) {
+  const { addCustomExercise } = useTraining();
+  const [nombre, setNombre] = useState("");
+  const [tipo, setTipo] = useState<"fuerza" | "cardio">("fuerza");
+  const [grupo, setGrupo] = useState<ExerciseItem["grupoMuscular"]>("Pecho");
+  const [equipo, setEquipo] = useState<ExerciseItem["equipo"]>("Mancuernas");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (open) {
+      setNombre(inicial);
+      setTipo("fuerza");
+      setGrupo("Pecho");
+      setEquipo("Mancuernas");
+      setError("");
+    }
+  }, [open, inicial]);
+
+  const chip = (activo: boolean) =>
+    `shrink-0 rounded-full px-3.5 py-2 text-xs font-semibold transition ${
+      activo ? "bg-white text-canvas" : "border border-white/12 text-white/60"
+    }`;
+
+  const crear = () => {
+    const r = addCustomExercise({ nombre, tipo, grupoMuscular: grupo, equipo });
+    if ("error" in r) {
+      setError(r.error);
+      return;
+    }
+    onCreated(r.id);
+    onClose();
+  };
+
+  return (
+    <Sheet open={open} onClose={onClose} label="Crear ejercicio" z="z-[60]">
+      <SheetHeader eyebrow="Solo para ti" title="Crea tu ejercicio" onClose={onClose} />
+      <label className="mt-5 block">
+        <span className="text-sm font-medium text-white/60">Nombre</span>
+        <input
+          value={nombre}
+          onChange={(e) => {
+            setNombre(e.target.value);
+            setError("");
+          }}
+          maxLength={40}
+          placeholder="Ej. Press con banda elástica"
+          className="mt-2 w-full rounded-2xl border border-white/12 bg-white/[0.05] px-4 py-3.5 text-base font-semibold placeholder:text-white/25 focus:border-accent/70 focus:outline-none"
+        />
+      </label>
+
+      <p className="mt-5 text-sm font-medium text-white/60">¿Cómo se mide?</p>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <button type="button" onClick={() => setTipo("fuerza")} aria-pressed={tipo === "fuerza"} className={`rounded-2xl border p-3.5 text-left transition ${tipo === "fuerza" ? "border-accent bg-accent/10" : "border-white/12"}`}>
+          <span className="block text-sm font-semibold">Fuerza</span>
+          <span className="block text-xs text-white/45">Series, kilos y repeticiones</span>
+        </button>
+        <button type="button" onClick={() => setTipo("cardio")} aria-pressed={tipo === "cardio"} className={`rounded-2xl border p-3.5 text-left transition ${tipo === "cardio" ? "border-accent bg-accent/10" : "border-white/12"}`}>
+          <span className="block text-sm font-semibold">Cardio</span>
+          <span className="block text-xs text-white/45">Con temporizador en minutos</span>
+        </button>
+      </div>
+
+      {tipo === "fuerza" && (
+        <>
+          <p className="mt-5 text-sm font-medium text-white/60">Músculo principal</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {GRUPOS_FUERZA.map((g) => (
+              <button key={g} type="button" onClick={() => setGrupo(g)} aria-pressed={grupo === g} className={chip(grupo === g)}>
+                {g}
+              </button>
+            ))}
+          </div>
+          <p className="mt-5 text-sm font-medium text-white/60">Con qué lo haces</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {EQUIPOS.map((q) => (
+              <button key={q} type="button" onClick={() => setEquipo(q)} aria-pressed={equipo === q} className={chip(equipo === q)}>
+                {q}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {error && <p className="mt-4 rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">{error}</p>}
+
+      <button
+        type="button"
+        disabled={nombre.trim().length < 2}
+        onClick={crear}
+        className="mt-6 w-full rounded-full bg-accent py-4 text-base font-semibold text-canvas shadow-glow transition active:scale-[0.99] disabled:opacity-40 disabled:shadow-none"
+      >
+        Crear y añadir
+      </button>
+    </Sheet>
+  );
+}
 
 /* ───────────────────────── Selector de ejercicios ───────────────────────── */
 function ExercisePicker({
@@ -70,23 +185,34 @@ function ExercisePicker({
   onPick: (id: string) => void;
   title?: string;
 }) {
+  const { allExercises } = useTraining();
   const [q, setQ] = useState("");
   const [muscle, setMuscle] = useState<(typeof MUSCLES)[number]>("Todos");
+  const [crearOpen, setCrearOpen] = useState(false);
 
   const list = useMemo(
     () =>
-      EXERCISES_LIBRARY.filter(
+      allExercises.filter(
         (e) =>
           (muscle === "Todos" || e.grupoMuscular === muscle) &&
           e.nombre.toLowerCase().includes(q.trim().toLowerCase())
       ),
-    [q, muscle]
+    [q, muscle, allExercises]
   );
 
   return (
+    <>
     <Sheet open={open} onClose={onClose} label={title}>
       <SheetHeader title={title} onClose={onClose} />
-      <label className="relative mt-4 block">
+      <button
+        type="button"
+        onClick={() => setCrearOpen(true)}
+        className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-accent/40 bg-accent/10 py-3 text-sm font-semibold text-accent transition active:scale-[0.99]"
+      >
+        <Plus className="h-4 w-4" />
+        Crear mi propio ejercicio
+      </button>
+      <label className="relative mt-3 block">
         <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/40" />
         <input
           value={q}
@@ -123,16 +249,34 @@ function ExercisePicker({
               <span className="min-w-0">
                 <span className="block truncate text-sm font-semibold">{e.nombre}</span>
                 <span className="block text-xs text-white/45">
-                  {e.grupoMuscular} · {e.equipo}
+                  {e.tipo === "cardio" ? "Cardio · con temporizador" : `${e.grupoMuscular} · ${e.equipo}`}
+                  {e.propio ? " · Mío" : ""}
                 </span>
               </span>
               <Plus className="h-4 w-4 shrink-0 text-accent" />
             </button>
           </li>
         ))}
-        {list.length === 0 && <li className="py-8 text-center text-sm text-white/40">Sin resultados.</li>}
+        {list.length === 0 && (
+          <li className="py-8 text-center text-sm text-white/40">
+            Sin resultados.{" "}
+            <button type="button" onClick={() => setCrearOpen(true)} className="font-semibold text-accent underline underline-offset-4">
+              Créalo tú
+            </button>
+          </li>
+        )}
       </ul>
     </Sheet>
+    <NuevoEjercicio
+      open={crearOpen}
+      onClose={() => setCrearOpen(false)}
+      inicial={q.trim()}
+      onCreated={(id) => {
+        onPick(id);
+        onClose();
+      }}
+    />
+    </>
   );
 }
 
@@ -205,11 +349,12 @@ function Builder({
 }: {
   open: boolean;
   onClose: () => void;
-  initial: { id?: string; nombre: string; ejercicios: string[] } | null;
+  initial: RoutineInput | null;
 }) {
   const { saveRoutine, startSession } = useTraining();
   const [nombre, setNombre] = useState(initial?.nombre ?? "");
   const [ids, setIds] = useState<string[]>(initial?.ejercicios ?? []);
+  const [cardioMin, setCardioMin] = useState<Record<string, number>>(initial?.cardioMin ?? {});
   const [pickerOpen, setPickerOpen] = useState(false);
 
   // Reinicia el formulario cada vez que se abre con otros datos
@@ -219,9 +364,19 @@ function Builder({
     setLastKey(key);
     setNombre(initial?.nombre ?? "");
     setIds(initial?.ejercicios ?? []);
+    setCardioMin(initial?.cardioMin ?? {});
   }
 
   const canGo = ids.length > 0;
+  const minDe = (id: string) => cardioMin[id] ?? CARDIO_MIN_DEFECTO;
+  /** Solo se guardan los minutos de los ejercicios de cardio que siguen en la rutina. */
+  const cardioFinal = () => {
+    const out: Record<string, number> = {};
+    ids.forEach((id) => {
+      if (esCardioId(id)) out[id] = minDe(id);
+    });
+    return out;
+  };
 
   return (
     <>
@@ -253,7 +408,31 @@ function Builder({
               {(c) => (
                 <div className="flex items-center gap-1 rounded-2xl border border-white/10 bg-raised py-1 pl-1 pr-2">
                   <Handle controls={c} />
-                  <span className="min-w-0 flex-1 truncate text-sm font-semibold">{nombreEj(id)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{nombreEj(id)}</span>
+                    {esCardioId(id) && <span className="block text-[11px] text-white/40">Cardio con temporizador</span>}
+                  </span>
+                  {esCardioId(id) && (
+                    <span className="flex shrink-0 items-center gap-1 rounded-full bg-white/[0.06] px-1">
+                      <button
+                        type="button"
+                        aria-label="Restar 5 minutos"
+                        onClick={() => setCardioMin((m) => ({ ...m, [id]: Math.max(5, minDe(id) - 5) }))}
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-white/60 transition active:scale-90"
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+                      <span className="num min-w-[3.2rem] text-center text-sm font-semibold">{minDe(id)} min</span>
+                      <button
+                        type="button"
+                        aria-label="Sumar 5 minutos"
+                        onClick={() => setCardioMin((m) => ({ ...m, [id]: Math.min(180, minDe(id) + 5) }))}
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-white/60 transition active:scale-90"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </span>
+                  )}
                   <button
                     type="button"
                     aria-label="Quitar ejercicio"
@@ -282,7 +461,7 @@ function Builder({
             type="button"
             disabled={!canGo}
             onClick={() => {
-              saveRoutine({ id: initial?.id, nombre: nombre.trim() || "Mi rutina", ejercicios: ids });
+              saveRoutine({ id: initial?.id, nombre: nombre.trim() || "Mi rutina", ejercicios: ids, cardioMin: cardioFinal() });
               onClose();
             }}
             className="rounded-full border border-white/15 py-3.5 text-sm font-semibold transition hover:bg-white/5 disabled:opacity-40"
@@ -293,7 +472,7 @@ function Builder({
             type="button"
             disabled={!canGo}
             onClick={() => {
-              startSession(nombre.trim() || "Entrenamiento", ids);
+              startSession(nombre.trim() || "Entrenamiento", ids, cardioFinal());
               onClose();
             }}
             className="rounded-full bg-accent py-3.5 text-sm font-semibold text-canvas shadow-glow transition disabled:opacity-40 disabled:shadow-none"
@@ -411,7 +590,7 @@ function ActiveSession({ onFinished }: { onFinished: (s: SessionSummary) => void
             {ex?.nombre ?? "Ejercicio"}
           </h2>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-white/50">
-            <span>{ex?.grupoMuscular} · {ex?.equipo}</span>
+            <span>{current.cardio ? "Cardio · con temporizador" : `${ex?.grupoMuscular} · ${ex?.equipo}`}</span>
             {last && (
               <span className="text-white/40">
                 · Última vez: <span className="num text-white/70">{last.pesoKg} kg × {last.reps}</span>
@@ -419,6 +598,12 @@ function ActiveSession({ onFinished }: { onFinished: (s: SessionSummary) => void
             )}
           </p>
 
+          {current.cardio ? (
+            <div className="mt-6 pb-2">
+              <CardioPanel block={current} />
+            </div>
+          ) : (
+          <>
           {sugerencia && (
             <div className="mt-4 rounded-2xl border border-accent/30 bg-accent/10 p-3">
               <div className="flex items-center gap-3">
@@ -577,6 +762,8 @@ function ActiveSession({ onFinished }: { onFinished: (s: SessionSummary) => void
               ))}
             </div>
           </div>
+          </>
+          )}
         </section>
 
         {/* Cola de ejercicios */}
@@ -603,7 +790,11 @@ function ActiveSession({ onFinished }: { onFinished: (s: SessionSummary) => void
                           {nombreEj(b.exerciseId)}
                         </span>
                         <span className="num block text-xs text-white/40">
-                          {done(b)}/{b.sets.length} series
+                          {b.cardio
+                            ? complete
+                              ? `Cardio hecho · ${Math.max(1, Math.round(b.cardio.acumSeg / 60))} min`
+                              : `Cardio · meta ${Math.round(b.cardio.metaSeg / 60)} min`
+                            : `${done(b)}/${b.sets.length} series`}
                         </span>
                       </button>
                       {complete ? (
@@ -754,7 +945,9 @@ function Summary({ s, onClose }: { s: SessionSummary; onClose: () => void }) {
 
   const items = [
     { v: `${s.duracionMin}`, u: "min", l: "Duración" },
-    { v: `${s.seriesHechas}`, u: "", l: "Series" },
+    s.cardioMin > 0
+      ? { v: `${s.cardioMin}`, u: "min", l: "De cardio" }
+      : { v: `${s.seriesHechas}`, u: "", l: "Series" },
     { v: `${s.ejercicios}`, u: "", l: "Ejercicios" },
     { v: `${u.rachaDias}`, u: u.rachaDias === 1 ? "día" : "días", l: "Racha" },
   ];
@@ -846,7 +1039,8 @@ function Summary({ s, onClose }: { s: SessionSummary; onClose: () => void }) {
 
 /* ───────────────────────── Detalle de ejercicio (historial real) ───────────────────────── */
 function ExerciseDetail({ ex, onClose }: { ex: ExerciseItem | null; onClose: () => void }) {
-  const { history } = useTraining();
+  const { history, deleteCustomExercise } = useTraining();
+  const [confirmDel, setConfirmDel] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const last = React.useRef<ExerciseItem | null>(null);
   if (ex) last.current = ex;
@@ -860,7 +1054,50 @@ function ExerciseDetail({ ex, onClose }: { ex: ExerciseItem | null; onClose: () 
       <Sheet open={!!ex} onClose={onClose} label="Detalle de ejercicio">
         {e && (
           <>
-            <SheetHeader eyebrow={`${e.grupoMuscular} · ${e.equipo}`} title={e.nombre} onClose={onClose} />
+            <SheetHeader
+              eyebrow={e.tipo === "cardio" ? "Cardio · con temporizador" : `${e.grupoMuscular} · ${e.equipo}`}
+              title={e.nombre}
+              onClose={onClose}
+            />
+            {e.tipo === "cardio" && (
+              <p className="mt-4 rounded-2xl bg-white/[0.06] p-4 text-[15px] leading-relaxed text-white/70">
+                El cardio se mide en minutos, no en kilos. Añádelo a una rutina y fija cuántos minutos quieres: en la sesión verás un temporizador con anillo.
+              </p>
+            )}
+            {e.propio && (
+              <div className="mt-4">
+                {confirmDel ? (
+                  <div className="rounded-2xl border border-danger/40 bg-danger/10 p-3.5">
+                    <p className="text-sm text-white/80">
+                      Se quitará de tus rutinas. Tu historial no se borra. ¿Eliminar «{e.nombre}»?
+                    </p>
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <button type="button" onClick={() => setConfirmDel(false)} className="rounded-full border border-white/15 py-2.5 text-sm font-semibold">
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          deleteCustomExercise(e.id);
+                          setConfirmDel(false);
+                          onClose();
+                        }}
+                        className="rounded-full bg-danger py-2.5 text-sm font-semibold text-white"
+                      >
+                        Eliminar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => setConfirmDel(true)} className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/50 transition hover:text-danger">
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Eliminar mi ejercicio
+                  </button>
+                )}
+              </div>
+            )}
+            {e.tipo !== "cardio" && (
+            <>
             <div className="mt-5 grid grid-cols-2 gap-3">
               <div className="rounded-2xl bg-white/[0.06] p-4">
                 <p className="text-xs text-white/45">Mejor 1RM estimado</p>
@@ -933,6 +1170,8 @@ function ExerciseDetail({ ex, onClose }: { ex: ExerciseItem | null; onClose: () 
                 </ul>
               </>
             )}
+            </>
+            )}
           </>
         )}
       </Sheet>
@@ -943,7 +1182,8 @@ function ExerciseDetail({ ex, onClose }: { ex: ExerciseItem | null; onClose: () 
 
 /* ───────────────────────── Pestaña ───────────────────────── */
 export function EntrenarTab() {
-  const { routines, saveRoutine, deleteRoutine, session, startSession, history } = useTraining();
+  const { routines, saveRoutine, deleteRoutine, session, startSession, history, allExercises, customExercises } = useTraining();
+  const [crearOpen, setCrearOpen] = useState(false);
 
   const [platesOpen, setPlatesOpen] = useState(false);
   const aviso = useMemo(
@@ -951,7 +1191,7 @@ export function EntrenarTab() {
     [history]
   );
   const [summary, setSummary] = useState<SessionSummary | null>(null);
-  const [builder, setBuilder] = useState<{ open: boolean; initial: { id?: string; nombre: string; ejercicios: string[] } | null }>({
+  const [builder, setBuilder] = useState<{ open: boolean; initial: RoutineInput | null }>({
     open: false,
     initial: null,
   });
@@ -962,10 +1202,10 @@ export function EntrenarTab() {
 
   const libList = useMemo(
     () =>
-      EXERCISES_LIBRARY.filter(
+      allExercises.filter(
         (e) => (muscle === "Todos" || e.grupoMuscular === muscle) && e.nombre.toLowerCase().includes(q.trim().toLowerCase())
       ),
-    [q, muscle]
+    [q, muscle, allExercises]
   );
 
   if (summary) return <Summary s={summary} onClose={() => setSummary(null)} />;
@@ -1045,7 +1285,7 @@ export function EntrenarTab() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => startSession(r.nombre, r.ejercicios)}
+                      onClick={() => startSession(r.nombre, r.ejercicios, r.cardioMin)}
                       className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-xs font-semibold text-canvas"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
@@ -1089,7 +1329,9 @@ export function EntrenarTab() {
             <button type="button" onClick={() => setLibOpen((v) => !v)} className="flex w-full items-center justify-between gap-3 text-left" aria-expanded={libOpen}>
               <span>
                 <span className="block font-display text-lg font-semibold">Biblioteca de ejercicios</span>
-                <span className="block text-xs text-white/45">{EXERCISES_LIBRARY.length} ejercicios · toca uno para ver tu 1RM e historial</span>
+                <span className="block text-xs text-white/45">
+                  {allExercises.length} ejercicios{customExercises.length ? ` (${customExercises.length} tuyos)` : ""} · toca uno para ver tu historial
+                </span>
               </span>
               <ChevronRight className={`h-5 w-5 shrink-0 text-white/40 transition-transform ${libOpen ? "rotate-90" : ""}`} />
             </button>
@@ -1108,13 +1350,24 @@ export function EntrenarTab() {
                       </button>
                     ))}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setCrearOpen(true)}
+                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-accent/40 bg-accent/10 py-3 text-sm font-semibold text-accent transition active:scale-[0.99]"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Crear mi propio ejercicio
+                  </button>
                   <ul className="mt-3 grid gap-x-6 sm:grid-cols-2">
                     {libList.map((e) => (
                       <li key={e.id} className="border-b border-white/10">
                         <button type="button" onClick={() => setDetail(e)} className="flex w-full items-center justify-between gap-3 py-3 text-left transition hover:opacity-80">
                           <span className="min-w-0">
                             <span className="block truncate text-sm font-semibold">{e.nombre}</span>
-                            <span className="block text-xs text-white/45">{e.grupoMuscular} · {e.equipo}</span>
+                            <span className="block text-xs text-white/45">
+                              {e.tipo === "cardio" ? "Cardio · temporizador" : `${e.grupoMuscular} · ${e.equipo}`}
+                              {e.propio ? " · Mío" : ""}
+                            </span>
                           </span>
                           <span className="flex shrink-0 items-center gap-2">
                             {e.esPrincipal && <Flame className="h-3.5 w-3.5 text-accent" aria-label="Ejercicio básico" />}
@@ -1134,6 +1387,7 @@ export function EntrenarTab() {
       <PlateCalculator open={platesOpen} onClose={() => setPlatesOpen(false)} />
       <Builder open={builder.open} onClose={() => setBuilder((b) => ({ ...b, open: false }))} initial={builder.initial} />
       <ExerciseDetail ex={detail} onClose={() => setDetail(null)} />
+      <NuevoEjercicio open={crearOpen} onClose={() => setCrearOpen(false)} onCreated={() => setLibOpen(true)} />
     </div>
   );
 }

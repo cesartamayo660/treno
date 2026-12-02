@@ -9,6 +9,7 @@ import { useWakeLock } from "@/lib/wakeLock";
 import { fmt } from "@/components/FloatingTraining";
 import { PlateCalculator } from "@/components/PlateCalculator";
 import { Confetti } from "@/components/motion";
+import { CardioPanel } from "@/components/CardioPanel";
 
 const vibrar = (ms: number | number[]) => {
   try {
@@ -37,6 +38,7 @@ export function GymMode({ onExit, onFinish }: { onExit: () => void; onFinish: ()
     startRest,
     addRest,
     stopRest,
+    cardioTerminar,
   } = useTraining();
 
   const [selId, setSelId] = useState<string | null>(null);
@@ -66,6 +68,7 @@ export function GymMode({ onExit, onFinish }: { onExit: () => void; onFinish: ()
   );
 
   if (!session || !block) return null;
+  const esCardio = !!block.cardio;
 
   const pendientes = block.sets.filter((s) => !s.completed);
   const sel = block.sets.find((s) => s.id === selId) ?? pendientes[0] ?? block.sets[block.sets.length - 1];
@@ -216,7 +219,7 @@ export function GymMode({ onExit, onFinish }: { onExit: () => void; onFinish: ()
                 {ex?.nombre ?? "Ejercicio"}
               </h2>
               <p className="mt-1.5 text-center text-sm text-white/45">
-                {ex?.grupoMuscular} · {ex?.equipo}
+                {esCardio ? "Cardio · con temporizador" : `${ex?.grupoMuscular} · ${ex?.equipo}`}
                 {last && (
                   <>
                     {" "}
@@ -227,6 +230,7 @@ export function GymMode({ onExit, onFinish }: { onExit: () => void; onFinish: ()
             </motion.div>
 
             {/* Series */}
+            {!esCardio && (
             <div className="mt-5 flex items-center justify-center gap-2.5" role="tablist" aria-label="Series">
               {block.sets.map((s, i) => {
                 const activa = s.id === sel.id && !bloqueCompleto;
@@ -259,6 +263,7 @@ export function GymMode({ onExit, onFinish }: { onExit: () => void; onFinish: ()
                 <Plus className="h-5 w-5" />
               </button>
             </div>
+            )}
 
             {/* Sugerencia de sobrecarga */}
             {sugerencia && !bloqueCompleto && (
@@ -297,6 +302,10 @@ export function GymMode({ onExit, onFinish }: { onExit: () => void; onFinish: ()
                 <p className="mt-1.5 max-w-xs text-sm text-white/55">
                   {todoHecho ? "Hiciste todas las series de hoy. Cierra la sesión cuando quieras." : "Buen trabajo. Pasa al siguiente cuando estés listo."}
                 </p>
+              </div>
+            ) : esCardio ? (
+              <div className="flex flex-1 flex-col items-center justify-center py-4">
+                <CardioPanel block={block} grande />
               </div>
             ) : (
               <div className="mt-5 grid flex-1 grid-cols-1 content-center gap-3 [&>*]:min-w-0">
@@ -388,6 +397,18 @@ export function GymMode({ onExit, onFinish }: { onExit: () => void; onFinish: ()
             className="flex h-[4.5rem] w-full items-center justify-center gap-2 rounded-full bg-white text-xl font-semibold text-canvas transition active:scale-[0.98]"
           >
             Siguiente ejercicio <SkipForward className="h-6 w-6" />
+          </button>
+        ) : esCardio ? (
+          <button
+            type="button"
+            onClick={() => {
+              cardioTerminar(block.id);
+              vibrar(25);
+            }}
+            className="flex h-[4.5rem] w-full items-center justify-center gap-2.5 rounded-full bg-accent text-xl font-semibold text-canvas shadow-glow transition active:scale-[0.98]"
+          >
+            <Check className="h-7 w-7 stroke-[3]" />
+            Terminar cardio
           </button>
         ) : (
           <button

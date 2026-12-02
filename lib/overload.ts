@@ -4,7 +4,7 @@
  * rango y, al llegar al tope, subes el peso y vuelves a la parte baja del rango.
  */
 
-export type Equipo = "Barra" | "Mancuernas" | "Máquina" | "Polea" | "Peso corporal" | "Barra Hex";
+export type Equipo = "Barra" | "Mancuernas" | "Máquina" | "Polea" | "Peso corporal" | "Barra Hex" | "Cardio" | "Otro";
 
 export interface EntradaHistorial {
   fecha: string;

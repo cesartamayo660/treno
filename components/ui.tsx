@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
+import { AvatarMarca, esAvatarMarca, PREFIJO_AVATAR } from "@/components/AvatarMarca";
 
 /** Iniciales para avatares sin foto. */
 export function initials(nombre: string): string {
@@ -20,7 +21,9 @@ interface AvatarProps {
 /** Avatar con foto y respaldo a iniciales (si no hay foto o no carga). */
 export function Avatar({ nombre, src, className = "h-10 w-10" }: AvatarProps) {
   const [failed, setFailed] = useState(false);
-  if (src && !failed) {
+  // Avatar de la marca ("treno:<id>"): se dibuja, no es una imagen
+  if (src && esAvatarMarca(src)) return <AvatarMarca src={src} className={className} />;
+  if (src && !failed && !src.startsWith(PREFIJO_AVATAR)) {
     // eslint-disable-next-line @next/next/no-img-element
     return (
       <img

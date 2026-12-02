@@ -8,9 +8,14 @@ export interface ExerciseItem {
     | "Hombros"
     | "Brazos"
     | "Core"
-    | "Glúteos";
-  equipo: "Barra" | "Mancuernas" | "Máquina" | "Polea" | "Peso corporal" | "Barra Hex";
+    | "Glúteos"
+    | "Cardio";
+  equipo: "Barra" | "Mancuernas" | "Máquina" | "Polea" | "Peso corporal" | "Barra Hex" | "Cardio" | "Otro";
   esPrincipal: boolean;
+  /** "cardio" = se mide con un temporizador (minutos) en vez de series y kilos. */
+  tipo?: "fuerza" | "cardio";
+  /** true si lo creó la persona (se guarda en su cuenta). */
+  propio?: boolean;
   ultimoPesoKg?: number;
   ultimasReps?: number;
   mejor1RmKg?: number;
@@ -98,4 +103,13 @@ export const EXERCISES_LIBRARY: ExerciseItem[] = [
   { id: "ex-pallof-press", nombre: "Press Pallof Antirrotación en Polea", grupoMuscular: "Core", equipo: "Polea", esPrincipal: false, ultimoPesoKg: 20, ultimasReps: 12, mejor1RmKg: 28.0 },
   { id: "ex-woodchopper", nombre: "Leñador Diagonal en Polea", grupoMuscular: "Core", equipo: "Polea", esPrincipal: false, ultimoPesoKg: 22.5, ultimasReps: 12, mejor1RmKg: 31.5 },
   { id: "ex-plank-weighted", nombre: "Plancha Isométrica con Disco", grupoMuscular: "Core", equipo: "Peso corporal", esPrincipal: false, ultimoPesoKg: 20, ultimasReps: 1, mejor1RmKg: 20.0 },
+
+  // CARDIO (7): se miden con temporizador, no con series
+  { id: "cd-cinta", nombre: "Correr en cinta", grupoMuscular: "Cardio", equipo: "Cardio", tipo: "cardio", esPrincipal: false },
+  { id: "cd-bici", nombre: "Bicicleta estática", grupoMuscular: "Cardio", equipo: "Cardio", tipo: "cardio", esPrincipal: false },
+  { id: "cd-eliptica", nombre: "Elíptica", grupoMuscular: "Cardio", equipo: "Cardio", tipo: "cardio", esPrincipal: false },
+  { id: "cd-remo", nombre: "Remo en máquina", grupoMuscular: "Cardio", equipo: "Cardio", tipo: "cardio", esPrincipal: false },
+  { id: "cd-cuerda", nombre: "Saltar la cuerda", grupoMuscular: "Cardio", equipo: "Cardio", tipo: "cardio", esPrincipal: false },
+  { id: "cd-escaladora", nombre: "Escaladora", grupoMuscular: "Cardio", equipo: "Cardio", tipo: "cardio", esPrincipal: false },
+  { id: "cd-caminata", nombre: "Caminata inclinada", grupoMuscular: "Cardio", equipo: "Cardio", tipo: "cardio", esPrincipal: false },
 ];

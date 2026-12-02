@@ -123,6 +123,10 @@ export function recomputeScore(u: DemoUser): TrenoScoreBreakdown {
   return score;
 }
 
+export function slugNombre(nombre: string): string {
+  return slug(nombre);
+}
+
 function slug(nombre: string): string {
   return nombre
     .normalize("NFD")

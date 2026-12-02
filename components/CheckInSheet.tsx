@@ -195,7 +195,7 @@ export function CheckInSheet({ open, onClose, gesto, sede, racha, onConfirm }: P
           </button>
         )}
         <p className="mt-3 text-center text-xs text-white/40">
-          La foto es obligatoria · tu Crew puede validar el gesto · racha actual: {racha} {racha === 1 ? "día" : "días"}
+          La foto es obligatoria · solo tus amigos del Crew pueden validar tu gesto (tú no) · racha actual: {racha} {racha === 1 ? "día" : "días"}
         </p>
       </div>
     </Sheet>

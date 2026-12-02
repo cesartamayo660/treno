@@ -16,6 +16,7 @@ import { supabase } from "@/lib/supabase";
 import { useCloud } from "@/lib/cloud";
 import { FeedItem, useTreno } from "@/lib/store";
 import type { CrewMemberRankingRow } from "@/lib/demoData";
+import { esAvatarMarca } from "@/components/AvatarMarca";
 
 /** Emoji reservado para "validar el gesto" de un check-in (no se muestra como reacción). */
 export const VALIDAR = "✅";
@@ -87,8 +88,13 @@ export function haceTiempo(iso?: string): string {
 function filaPublica(f: CrewMemberRankingRow) {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { userId, codigoDemo, avatar, nombre, ...resto } = f;
-  return f.comparteKilos ? resto : { ...resto, pesoKg: 0, estaturaCm: 0 };
+  // Solo se comparte un avatar de la marca (nunca una URL cualquiera)
+  const base = esAvatarMarca(avatar) ? { ...resto, avatar } : resto;
+  return f.comparteKilos ? base : { ...base, pesoKg: 0, estaturaCm: 0 };
 }
+
+/** El avatar de un amigo solo se acepta si es de la marca: evita imágenes externas inyectadas. */
+const avatarSeguro = (a: unknown): string => (typeof a === "string" && esAvatarMarca(a) ? a : "");
 
 function filaDeAmigo(userId: string, nombre: string, stats: Partial<CrewMemberRankingRow>): CrewMemberRankingRow {
   return {
@@ -114,7 +120,7 @@ function filaDeAmigo(userId: string, nombre: string, stats: Partial<CrewMemberRa
     userId,
     nombre,
     handle: "",
-    avatar: "",
+    avatar: avatarSeguro(stats.avatar),
     codigoDemo: "amigo",
   };
 }
@@ -259,7 +265,7 @@ export function CrewProvider({ children }: { children: React.ReactNode }) {
             id: e.id,
             userId: e.user_id,
             autor: nombreDe(e.user_id),
-            avatar: "",
+            avatar: e.user_id === userId ? currentUser.avatar : avatarSeguro(stats.get(e.user_id)?.avatar),
             tipo: e.tipo,
             titulo: e.titulo,
             subtitulo: e.subtitulo,
@@ -428,12 +434,15 @@ export function CrewProvider({ children }: { children: React.ReactNode }) {
   const validar = useCallback(
     async (eventoId: string) => {
       if (!supabase) return;
+      // Nadie valida su propio check-in: lo valida otra persona (la base de datos también lo impide)
+      const ev = remota.find((e) => e.id === eventoId);
+      if (!ev || ev.userId === userId) return;
       setRemota((prev) =>
         prev.map((e) => (e.id === eventoId && !e.validoPorMi ? { ...e, validoPorMi: true, validaciones: (e.validaciones ?? 0) + 1 } : e))
       );
       await supabase.from("reacciones").insert({ evento_id: eventoId, emoji: VALIDAR });
     },
-    []
+    [remota, userId]
   );
 
   // Lo mío que aún no se publicó (sin internet o sin cuenta) también se ve

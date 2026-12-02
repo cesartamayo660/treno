@@ -29,11 +29,30 @@ export interface SetRow {
   aviso: string | null;
 }
 
+/** Temporizador de un ejercicio de cardio (se guarda con marcas de tiempo: sigue corriendo con la app en segundo plano). */
+export interface CardioState {
+  /** Meta en segundos. */
+  metaSeg: number;
+  /** Segundos ya acumulados antes de la última pausa. */
+  acumSeg: number;
+  /** Momento en que se inició/reanudó; null si está en pausa. */
+  inicio: number | null;
+}
+
 export interface Block {
   id: string;
   exerciseId: string;
+  /** En cardio hay una sola "serie": marcarla = terminar el cardio. */
   sets: SetRow[];
+  cardio?: CardioState;
 }
+
+/** Segundos de cardio hechos hasta `now`. */
+export function cardioSeg(c: CardioState, now: number): number {
+  return c.acumSeg + (c.inicio ? Math.max(0, (now - c.inicio) / 1000) : 0);
+}
+
+export const CARDIO_MIN_DEFECTO = 20;
 
 export interface Session {
   nombre: string;
@@ -46,6 +65,15 @@ export interface Routine {
   id: string;
   nombre: string;
   ejercicios: string[];
+  /** Minutos objetivo de cada ejercicio de cardio de la rutina. */
+  cardioMin?: Record<string, number>;
+}
+
+export interface RoutineInput {
+  id?: string;
+  nombre: string;
+  ejercicios: string[];
+  cardioMin?: Record<string, number>;
 }
 
 export interface HistoryEntry {
@@ -72,6 +100,8 @@ export interface SessionSummary {
   seriesHechas: number;
   ejercicios: number;
   prs: PrInfo[];
+  /** Minutos de cardio completados (0 si no hubo). */
+  cardioMin: number;
 }
 
 /** Récord recién logrado en una serie (dispara la celebración). */
@@ -91,15 +121,27 @@ interface TrainingContextValue {
   /** true cuando ya se leyó el almacenamiento local. */
   hydrated: boolean;
   routines: Routine[];
-  saveRoutine: (r: { id?: string; nombre: string; ejercicios: string[] }) => void;
+  saveRoutine: (r: RoutineInput) => void;
   deleteRoutine: (id: string) => void;
+
+  /** Ejercicios creados por la persona. */
+  customExercises: ExerciseItem[];
+  /** Biblioteca + ejercicios propios (los propios primero). */
+  allExercises: ExerciseItem[];
+  /** Crea un ejercicio propio. Devuelve su id, o un mensaje de error. */
+  addCustomExercise: (e: { nombre: string; tipo: "fuerza" | "cardio"; grupoMuscular: ExerciseItem["grupoMuscular"]; equipo: ExerciseItem["equipo"] }) => { id: string } | { error: string };
+  deleteCustomExercise: (id: string) => void;
+
+  cardioToggle: (blockId: string) => void;
+  cardioMeta: (blockId: string, minutos: number) => void;
+  cardioTerminar: (blockId: string) => void;
 
   history: Record<string, HistoryEntry[]>;
   lastOf: (exerciseId: string) => HistoryEntry | undefined;
   best1RmOf: (exerciseId: string) => number;
 
   session: Session | null;
-  startSession: (nombre: string, ejercicios: string[]) => void;
+  startSession: (nombre: string, ejercicios: string[], cardioMin?: Record<string, number>) => void;
   discardSession: () => void;
   finishSession: () => SessionSummary | null;
   setBlocks: (blocks: Block[]) => void;
@@ -145,28 +187,44 @@ export const STARTER_ROUTINES: Routine[] = [
   },
 ];
 
+/** Ejercicios propios, en memoria para que `exerciseById` los encuentre desde cualquier componente. */
+let propios: ExerciseItem[] = [];
+
 export function exerciseById(id: string): ExerciseItem | undefined {
-  return EXERCISES_LIBRARY.find((e) => e.id === id);
+  return propios.find((e) => e.id === id) ?? EXERCISES_LIBRARY.find((e) => e.id === id);
 }
 
-const newBlock = (exerciseId: string, prev?: HistoryEntry): Block => ({
-  id: uid(),
-  exerciseId,
-  sets: [1, 2, 3].map(() => ({
+export const esCardio = (id: string) => exerciseById(id)?.tipo === "cardio";
+
+const newBlock = (exerciseId: string, prev?: HistoryEntry, cardioMin?: number): Block => {
+  if (esCardio(exerciseId)) {
+    return {
+      id: uid(),
+      exerciseId,
+      sets: [{ id: uid(), pesoKg: 0, reps: 0, completed: false, esPr: false, aviso: null }],
+      cardio: { metaSeg: Math.round((cardioMin ?? CARDIO_MIN_DEFECTO) * 60), acumSeg: 0, inicio: null },
+    };
+  }
+  return {
     id: uid(),
-    pesoKg: prev?.pesoKg ?? 0,
-    reps: prev?.reps ?? 8,
-    completed: false,
-    esPr: false,
-    aviso: null,
-  })),
-});
+    exerciseId,
+    sets: [1, 2, 3].map(() => ({
+      id: uid(),
+      pesoKg: prev?.pesoKg ?? 0,
+      reps: prev?.reps ?? 8,
+      completed: false,
+      esPr: false,
+      aviso: null,
+    })),
+  };
+};
 
 interface Persisted {
   routines: Routine[];
   history: Record<string, HistoryEntry[]>;
   session: Session | null;
   restPref: number;
+  customExercises?: ExerciseItem[];
 }
 
 const TrainingContext = createContext<TrainingContextValue | null>(null);
@@ -181,12 +239,17 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const [restPref, setRestPrefState] = useState(90);
   const [rest, setRest] = useState<RestState>({ endsAt: null, total: 90, doneAt: null });
   const [prEvent, setPrEvent] = useState<PrEvent | null>(null);
+  const [customExercises, setCustomExercises] = useState<ExerciseItem[]>([]);
+  // Disponible de inmediato para exerciseById en este mismo render
+  propios = customExercises;
 
   useEffect(() => {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const p = JSON.parse(raw) as Persisted;
+        propios = p.customExercises ?? [];
+        setCustomExercises(p.customExercises ?? []);
         setRoutines(p.routines ?? []);
         setHistory(p.history ?? {});
         setSession(p.session ?? null);
@@ -201,12 +264,12 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      const p: Persisted = { routines, history, session, restPref };
+      const p: Persisted = { routines, history, session, restPref, customExercises };
       localStorage.setItem(KEY, JSON.stringify(p));
     } catch {
       /* lleno o bloqueado */
     }
-  }, [hydrated, routines, history, session, restPref]);
+  }, [hydrated, routines, history, session, restPref, customExercises]);
 
   // Fin del descanso: vibra (si el dispositivo lo permite) y marca "terminado"
   useEffect(() => {
@@ -240,17 +303,49 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const saveRoutine: TrainingContextValue["saveRoutine"] = (r) => {
     setRoutines((prev) => {
       if (r.id && prev.some((x) => x.id === r.id)) {
-        return prev.map((x) => (x.id === r.id ? { ...x, nombre: r.nombre, ejercicios: r.ejercicios } : x));
+        return prev.map((x) =>
+          x.id === r.id ? { ...x, nombre: r.nombre, ejercicios: r.ejercicios, cardioMin: r.cardioMin } : x
+        );
       }
-      return [...prev, { id: uid(), nombre: r.nombre, ejercicios: r.ejercicios }];
+      return [...prev, { id: uid(), nombre: r.nombre, ejercicios: r.ejercicios, cardioMin: r.cardioMin }];
     });
   };
 
   const deleteRoutine = (id: string) => setRoutines((p) => p.filter((r) => r.id !== id));
 
-  const startSession: TrainingContextValue["startSession"] = (nombre, ejercicios) => {
+  const addCustomExercise: TrainingContextValue["addCustomExercise"] = (e) => {
+    const nombre = e.nombre.trim().replace(/\s+/g, " ");
+    if (nombre.length < 2) return { error: "Ponle un nombre al ejercicio." };
+    const existe = [...customExercises, ...EXERCISES_LIBRARY].some(
+      (x) => x.nombre.toLowerCase() === nombre.toLowerCase()
+    );
+    if (existe) return { error: "Ya existe un ejercicio con ese nombre." };
+    const cardio = e.tipo === "cardio";
+    const nuevo: ExerciseItem = {
+      id: `mi-${uid()}${uid()}`,
+      nombre,
+      tipo: e.tipo,
+      grupoMuscular: cardio ? "Cardio" : e.grupoMuscular,
+      equipo: cardio ? "Cardio" : e.equipo,
+      esPrincipal: false,
+      propio: true,
+    };
+    propios = [nuevo, ...customExercises];
+    setCustomExercises((p) => [nuevo, ...p]);
+    return { id: nuevo.id };
+  };
+
+  const deleteCustomExercise = (id: string) => {
+    setCustomExercises((p) => p.filter((e) => e.id !== id));
+    // Se quita también de las rutinas; el historial se conserva por si lo vuelves a crear
+    setRoutines((p) =>
+      p.map((r) => (r.ejercicios.includes(id) ? { ...r, ejercicios: r.ejercicios.filter((x) => x !== id) } : r))
+    );
+  };
+
+  const startSession: TrainingContextValue["startSession"] = (nombre, ejercicios, cardioMin) => {
     if (!ejercicios.length) return;
-    const blocks = ejercicios.map((id) => newBlock(id, lastOf(id)));
+    const blocks = ejercicios.map((id) => newBlock(id, lastOf(id), cardioMin?.[id]));
     setSession({ nombre: nombre || "Entrenamiento", startedAt: Date.now(), blocks, currentBlockId: blocks[0].id });
     setRest({ endsAt: null, total: restPref, doneAt: null });
   };
@@ -310,7 +405,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   const toggleSet: TrainingContextValue["toggleSet"] = (blockId, setId) => {
     if (!session) return;
     const bloque = session.blocks.find((b) => b.id === blockId);
-    if (!bloque) return;
+    if (!bloque || bloque.cardio) return; // el cardio se termina con cardioTerminar
 
     // Todo se calcula fuera de setState para que la celebración se dispare una sola vez
     const prevBest = best1RmOf(bloque.exerciseId);
@@ -382,6 +477,54 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
 
   const clearPrEvent = () => setPrEvent(null);
 
+  /** Cambia un bloque de cardio con la función dada. */
+  const editarCardio = (blockId: string, fn: (b: Block, c: CardioState) => Block) =>
+    setSession((s) =>
+      s
+        ? { ...s, blocks: s.blocks.map((b) => (b.id === blockId && b.cardio && !b.sets[0]?.completed ? fn(b, b.cardio) : b)) }
+        : s
+    );
+
+  const cardioToggle = (blockId: string) =>
+    editarCardio(blockId, (b, c) => {
+      const t = Date.now();
+      return {
+        ...b,
+        cardio: c.inicio
+          ? { ...c, acumSeg: cardioSeg(c, t), inicio: null }
+          : { ...c, inicio: t },
+      };
+    });
+
+  const cardioMeta = (blockId: string, minutos: number) =>
+    editarCardio(blockId, (b, c) => ({
+      ...b,
+      cardio: { ...c, metaSeg: Math.max(60, Math.min(600, Math.round(minutos))) * 60 },
+    }));
+
+  /** Termina el cardio (o lo reabre si ya estaba terminado). */
+  const cardioTerminar = (blockId: string) =>
+    setSession((s) => {
+      if (!s) return s;
+      return {
+        ...s,
+        blocks: s.blocks.map((b) => {
+          if (b.id !== blockId || !b.cardio) return b;
+          const set0 = b.sets[0];
+          if (set0?.completed) {
+            return { ...b, sets: [{ ...set0, completed: false, reps: 0 }] };
+          }
+          const total = cardioSeg(b.cardio, Date.now());
+          return {
+            ...b,
+            cardio: { ...b.cardio, acumSeg: total, inicio: null },
+            // reps guarda los minutos hechos (mínimo 1) para el resumen
+            sets: [{ ...set0, completed: true, reps: Math.max(1, Math.round(total / 60)) }],
+          };
+        }),
+      };
+    });
+
   const finishSession = (): SessionSummary | null => {
     if (!session) return null;
     const hoy = todayIso();
@@ -389,8 +532,17 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     const prs: SessionSummary["prs"] = [];
     let seriesHechas = 0;
     let ejercicios = 0;
+    let cardioMin = 0;
 
     for (const b of session.blocks) {
+      if (b.cardio) {
+        // Cardio: solo cuenta si lo terminaste; suma sus minutos y no entra al historial de fuerza
+        if (b.sets[0]?.completed) {
+          cardioMin += Math.max(1, Math.round(b.cardio.acumSeg / 60));
+          ejercicios += 1;
+        }
+        continue;
+      }
       const hechas = b.sets.filter((s) => s.completed && s.pesoKg > 0 && s.reps > 0);
       seriesHechas += b.sets.filter((s) => s.completed).length;
       if (!hechas.length) continue;
@@ -417,7 +569,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
 
     const duracionMin = Math.max(1, Math.round((Date.now() - session.startedAt) / 60000));
     const tonelaje = session.blocks.reduce(
-      (t, b) => t + b.sets.filter((s) => s.completed).reduce((a, s) => a + s.pesoKg * s.reps, 0),
+      (t, b) => t + (b.cardio ? 0 : b.sets.filter((s) => s.completed).reduce((a, s) => a + s.pesoKg * s.reps, 0)),
       0
     );
 
@@ -431,7 +583,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       nuevo1RmKg: prs[0]?.oneRm,
     });
 
-    const summary: SessionSummary = { nombre: session.nombre, duracionMin, seriesHechas, ejercicios, prs };
+    const summary: SessionSummary = { nombre: session.nombre, duracionMin, seriesHechas, ejercicios, prs, cardioMin };
     setSession(null);
     setRest({ endsAt: null, total: restPref, doneAt: null });
     return summary;
@@ -452,6 +604,13 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       routines,
       saveRoutine,
       deleteRoutine,
+      customExercises,
+      allExercises: [...customExercises, ...EXERCISES_LIBRARY],
+      addCustomExercise,
+      deleteCustomExercise,
+      cardioToggle,
+      cardioMeta,
+      cardioTerminar,
       history,
       lastOf,
       best1RmOf,
@@ -477,7 +636,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       stopRest,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [hydrated, routines, history, session, rest, restPref, lastOf, best1RmOf, prEvent]
+    [hydrated, routines, history, session, rest, restPref, lastOf, best1RmOf, prEvent, customExercises]
   );
 
   return <TrainingContext.Provider value={value}>{children}</TrainingContext.Provider>;
